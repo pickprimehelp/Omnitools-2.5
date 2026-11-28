@@ -11,7 +11,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -419,9 +418,9 @@ object AdManager {
                                 val toastMsg = if (BuildConfig.DEBUG) {
                                     "Rewarded Err ${error.code}: ${error.message.take(40)}"
                                 } else {
-                                    "Ad unavailable right now. Save with watermark or try again shortly."
+                                    "Ad unavailable right now (Code ${error.code}). Save with watermark or try again shortly."
                                 }
-                                Toast.makeText(activity, toastMsg, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(activity, toastMsg, Toast.LENGTH_LONG).show()
                                 onAdUnavailable()
                                 retryRewarded()
                             }
@@ -532,6 +531,12 @@ private class BannerAdHolder(
                 }
             }
         })
+
+        container.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            if (!isDisposed && (bottom - top) > 0 && !hasLoaded && !isLoading && pendingRetry == null && !retriesExhausted) {
+                container.post { tryLoadIfReady() }
+            }
+        }
     }
 
     fun setSdkInitialized(initialized: Boolean) {
@@ -629,9 +634,12 @@ private class BannerAdHolder(
         if (!container.isAttachedToWindow) return
 
         val view = ensureAdViewCreated() ?: return
-        isLoading = true
         container.visibility = View.VISIBLE
         onVisibilityChanged(true)
+        if (container.height <= 0 || container.width <= 0) {
+            return
+        }
+        isLoading = true
         view.post {
             if (isDisposed || hasLoaded || adView !== view) {
                 isLoading = false
@@ -729,7 +737,6 @@ fun TopBannerAd(modifier: Modifier = Modifier) {
                     Modifier
                 }
             )
-            .animateContentSize()
             .testTag("banner_ad_container"),
         contentAlignment = Alignment.Center
     ) {
