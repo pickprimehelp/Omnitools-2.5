@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.omnitools.xkrvp.R
 import com.example.ads.AdManager
-import com.example.ads.TopBannerAd
 import com.example.ads.findActivity
 import com.example.model.ToolCategory
 import com.example.model.ToolItem
@@ -206,8 +205,7 @@ fun HomeScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier

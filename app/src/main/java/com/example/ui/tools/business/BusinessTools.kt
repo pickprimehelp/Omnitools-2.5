@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.TopBannerAd
 import java.util.Locale
 import kotlin.math.pow
 
@@ -95,8 +94,7 @@ fun GstCalculatorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -284,8 +282,7 @@ fun EmiCalculatorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -489,8 +486,7 @@ fun ProfitDiscountCalculatorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier

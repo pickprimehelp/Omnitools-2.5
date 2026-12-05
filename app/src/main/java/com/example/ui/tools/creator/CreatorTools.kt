@@ -57,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.TopBannerAd
 import com.example.util.ImageExportUtils
 import java.util.Locale
 
@@ -140,8 +139,7 @@ fun YouTubeTitleGeneratorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -256,8 +254,7 @@ fun HashtagAndTagGeneratorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -374,8 +371,7 @@ fun YouTubeRevenueCalculatorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -516,8 +512,7 @@ fun VideoFileSizeCalculatorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier

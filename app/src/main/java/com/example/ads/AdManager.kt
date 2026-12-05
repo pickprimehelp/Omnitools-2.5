@@ -362,6 +362,7 @@ object AdManager {
             }
 
             // On-demand load when preloaded ad isn't ready yet — NEVER unlock watermark without watching ad
+            rewardedRetries = 0
             if (!_isInitialized.value) {
                 initialize(activity)
             }
@@ -501,7 +502,7 @@ private class BannerAdHolder(
     var isDisposed = false
     private var sdkInitialized = false
     private var retryCount = 0
-    private var retriesExhausted = false
+    private var pendingLoadAfterLayout = false
     private var pendingRetry: Runnable? = null
 
     init {
@@ -532,9 +533,13 @@ private class BannerAdHolder(
             }
         })
 
-        container.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            if (!isDisposed && (bottom - top) > 0 && !hasLoaded && !isLoading && pendingRetry == null && !retriesExhausted) {
-                container.post { tryLoadIfReady() }
+        container.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            if (!isDisposed && (right - left) > 0 && (bottom - top) > 0 && !hasLoaded && !isLoading) {
+                if (pendingLoadAfterLayout || pendingRetry == null) {
+                    val wasFromRetry = pendingLoadAfterLayout
+                    pendingLoadAfterLayout = false
+                    container.post { tryLoadIfReady(fromRetry = wasFromRetry) }
+                }
             }
         }
     }
@@ -574,7 +579,7 @@ private class BannerAdHolder(
                 hasLoaded = true
                 this@BannerAdHolder.isLoading = false
                 retryCount = 0
-                retriesExhausted = false
+                pendingLoadAfterLayout = false
                 pendingRetry?.let { handler.removeCallbacks(it) }
                 pendingRetry = null
                 try {
@@ -598,18 +603,15 @@ private class BannerAdHolder(
                 }
                 if (isDisposed || hasLoaded || pendingRetry != null) return
 
-                if (retryCount < 4) {
-                    val delays = longArrayOf(8_000L, 15_000L, 30_000L, 60_000L)
-                    val delay = delays[retryCount++]
-                    val retry = Runnable {
-                        pendingRetry = null
-                        tryLoadIfReady(fromRetry = true)
-                    }
-                    pendingRetry = retry
-                    handler.postDelayed(retry, delay)
-                } else {
-                    retriesExhausted = true
+                val delays = longArrayOf(3_000L, 6_000L, 12_000L, 25_000L, 45_000L)
+                val delay = delays[retryCount.coerceAtMost(delays.lastIndex)]
+                retryCount++
+                val retry = Runnable {
+                    pendingRetry = null
+                    tryLoadIfReady(fromRetry = true)
                 }
+                pendingRetry = retry
+                handler.postDelayed(retry, delay)
             }
         }
 
@@ -630,15 +632,17 @@ private class BannerAdHolder(
 
     fun tryLoadIfReady(fromRetry: Boolean = false) {
         if (isDisposed || !sdkInitialized || hasLoaded || isLoading) return
-        if (!fromRetry && (pendingRetry != null || retriesExhausted)) return
+        if (!fromRetry && pendingRetry != null) return
         if (!container.isAttachedToWindow) return
 
         val view = ensureAdViewCreated() ?: return
         container.visibility = View.VISIBLE
         onVisibilityChanged(true)
         if (container.height <= 0 || container.width <= 0) {
+            pendingLoadAfterLayout = fromRetry || pendingLoadAfterLayout
             return
         }
+        pendingLoadAfterLayout = false
         isLoading = true
         view.post {
             if (isDisposed || hasLoaded || adView !== view) {
@@ -664,7 +668,7 @@ private class BannerAdHolder(
                 adView?.resume()
             } catch (_: Throwable) {
             }
-            if (!hasLoaded && !isLoading && pendingRetry == null && !retriesExhausted) {
+            if (!hasLoaded && !isLoading && pendingRetry == null) {
                 container.post { tryLoadIfReady() }
             }
         }
@@ -726,15 +730,15 @@ fun TopBannerAd(modifier: Modifier = Modifier) {
         }
     }
 
-    // No empty grey box or "Ad" placeholder: collapses cleanly to 0dp when no banner ad is available
+    // Keep navigationBars inset even when banner is 0dp so bottom tool buttons never go behind system nav buttons
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
+            .windowInsetsPadding(
                 if (showBannerSpace) {
-                    Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    WindowInsets.navigationBars.union(WindowInsets.ime)
                 } else {
-                    Modifier
+                    WindowInsets.navigationBars
                 }
             )
             .testTag("banner_ad_container"),

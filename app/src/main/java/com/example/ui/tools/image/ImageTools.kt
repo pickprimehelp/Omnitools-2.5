@@ -74,7 +74,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.TopBannerAd
 import com.example.ui.components.WatermarkExportBar
 import com.example.util.ImageExportUtils
 import kotlinx.coroutines.Dispatchers
@@ -198,8 +197,7 @@ fun ImageCompressorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -441,8 +439,7 @@ fun PassportPhotoMakerScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -645,8 +642,7 @@ fun ImageQualityCheckerScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        },
-        bottomBar = { TopBannerAd() }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
