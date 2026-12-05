@@ -50,6 +50,8 @@ import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,7 +75,7 @@ object AdManager {
     // Real Production AdMob Ad Unit IDs (active in both Debug APK and Release AAB)
     const val BANNER_ID = "ca-app-pub-7584087725069099/8487278849"
     const val INTERSTITIAL_ID = "ca-app-pub-7584087725069099/7969559042"
-    const val REWARDED_ID = "ca-app-pub-7584087725069099/3640752672"
+    const val REWARDED_ID = "ca-app-pub-7584087725069099/3616408733"
 
     private val handler = Handler(Looper.getMainLooper())
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -87,11 +89,14 @@ object AdManager {
 
     private var interstitialAd: InterstitialAd? = null
     private var rewardedAd: RewardedAd? = null
+    private var rewardedInterstitialAd: RewardedInterstitialAd? = null
 
     private var interstitialLoading = false
     private var rewardedLoading = false
     private var isShowingInterstitial = false
     private var isShowingRewarded = false
+    private var preferRewardedInterstitial = false
+    private var rewardedFormatInvalid = false
 
     private var interstitialRetries = 0
     private var rewardedRetries = 0
@@ -208,46 +213,107 @@ object AdManager {
         }, delay)
     }
 
+    private fun isFormatMismatchError(error: LoadAdError): Boolean {
+        return error.message.contains("doesn't match format", ignoreCase = true) ||
+            error.message.contains("does not match format", ignoreCase = true)
+    }
+
     fun preloadRewarded(context: Context) {
         val safeContext = context.applicationContext
         appContext = safeContext
 
         runOnMain {
-            if (!_isInitialized.value || rewardedAd != null || rewardedLoading) {
+            if (!_isInitialized.value ||
+                rewardedAd != null ||
+                rewardedInterstitialAd != null ||
+                rewardedLoading ||
+                rewardedFormatInvalid
+            ) {
                 return@runOnMain
             }
             rewardedLoading = true
-            try {
-                RewardedAd.load(
-                    safeContext,
-                    REWARDED_ID,
-                    AdRequest.Builder().build(),
-                    object : RewardedAdLoadCallback() {
-                        override fun onAdLoaded(ad: RewardedAd) {
-                            rewardedAd = ad
-                            rewardedLoading = false
-                            rewardedRetries = 0
-                            Log.d(TAG, "Rewarded ad preloaded")
-                        }
-
-                        override fun onAdFailedToLoad(error: LoadAdError) {
-                            rewardedAd = null
-                            rewardedLoading = false
-                            Log.w(TAG, "Rewarded preload skipped (${error.code}): ${error.message}")
-                            retryRewarded()
-                        }
-                    }
-                )
-            } catch (t: Throwable) {
-                rewardedLoading = false
-                Log.e(TAG, "Rewarded load exception", t)
-                retryRewarded()
+            if (preferRewardedInterstitial) {
+                preloadRewardedInterstitialInternal(safeContext)
+            } else {
+                preloadStandardRewardedInternal(safeContext)
             }
         }
     }
 
+    private fun preloadStandardRewardedInternal(safeContext: Context) {
+        try {
+            RewardedAd.load(
+                safeContext,
+                REWARDED_ID,
+                AdRequest.Builder().build(),
+                object : RewardedAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedAd) {
+                        rewardedAd = ad
+                        rewardedLoading = false
+                        rewardedRetries = 0
+                        rewardedFormatInvalid = false
+                        Log.d(TAG, "Rewarded ad preloaded")
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        rewardedAd = null
+                        if (isFormatMismatchError(error)) {
+                            Log.w(TAG, "Rewarded format mismatch; switching preload to RewardedInterstitialAd")
+                            preferRewardedInterstitial = true
+                            preloadRewardedInterstitialInternal(safeContext)
+                            return
+                        }
+                        rewardedLoading = false
+                        Log.w(TAG, "Rewarded preload skipped (${error.code}): ${error.message}")
+                        retryRewarded()
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            rewardedLoading = false
+            Log.e(TAG, "Rewarded load exception", t)
+            retryRewarded()
+        }
+    }
+
+    private fun preloadRewardedInterstitialInternal(safeContext: Context) {
+        try {
+            RewardedInterstitialAd.load(
+                safeContext,
+                REWARDED_ID,
+                AdRequest.Builder().build(),
+                object : RewardedInterstitialAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedInterstitialAd) {
+                        rewardedInterstitialAd = ad
+                        rewardedLoading = false
+                        rewardedRetries = 0
+                        rewardedFormatInvalid = false
+                        Log.d(TAG, "Rewarded interstitial ad preloaded")
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        rewardedInterstitialAd = null
+                        rewardedLoading = false
+                        if (isFormatMismatchError(error)) {
+                            preferRewardedInterstitial = false
+                            rewardedFormatInvalid = true
+                            Log.e(TAG, "REWARDED_ID ($REWARDED_ID) is neither Rewarded nor Rewarded Interstitial in AdMob Console")
+                            return
+                        }
+                        Log.w(TAG, "Rewarded interstitial preload skipped (${error.code}): ${error.message}")
+                        retryRewarded()
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            rewardedLoading = false
+            Log.e(TAG, "Rewarded interstitial load exception", t)
+            retryRewarded()
+        }
+    }
+
     private fun retryRewarded() {
-        if (rewardedRetries >= 3) return
+        if (rewardedRetries >= 3 || rewardedFormatInvalid) return
         val delays = longArrayOf(10_000L, 25_000L, 60_000L)
         val delay = delays[rewardedRetries++]
         handler.postDelayed({
@@ -354,15 +420,23 @@ object AdManager {
                 return@runOnMain
             }
 
-            val cached = rewardedAd
-            if (cached != null) {
+            val cachedRewarded = rewardedAd
+            if (cachedRewarded != null) {
                 rewardedAd = null
-                presentRewardedAd(activity, cached, onRewardEarned, onDismissed)
+                presentRewardedAd(activity, cachedRewarded, onRewardEarned, onDismissed)
+                return@runOnMain
+            }
+
+            val cachedRewardedInterstitial = rewardedInterstitialAd
+            if (cachedRewardedInterstitial != null) {
+                rewardedInterstitialAd = null
+                presentRewardedInterstitialAd(activity, cachedRewardedInterstitial, onRewardEarned, onDismissed)
                 return@runOnMain
             }
 
             // On-demand load when preloaded ad isn't ready yet — NEVER unlock watermark without watching ad
             rewardedRetries = 0
+            rewardedFormatInvalid = false
             if (!_isInitialized.value) {
                 initialize(activity)
             }
@@ -384,58 +458,175 @@ object AdManager {
             }
             handler.postDelayed(timeoutRunnable, 15_000L)
 
-            try {
-                RewardedAd.load(
-                    activity.applicationContext,
-                    REWARDED_ID,
-                    AdRequest.Builder().build(),
-                    object : RewardedAdLoadCallback() {
-                        override fun onAdLoaded(ad: RewardedAd) {
-                            runOnMain {
-                                if (handled) {
-                                    // Timeout already fired; keep ad cached for the next attempt
-                                    rewardedAd = ad
-                                    return@runOnMain
-                                }
-                                handled = true
-                                handler.removeCallbacks(timeoutRunnable)
-                                onLoadingChanged(false)
-                                if (activity.isFinishing || activity.isDestroyed) {
-                                    rewardedAd = ad
-                                    onAdUnavailable()
-                                } else {
-                                    presentRewardedAd(activity, ad, onRewardEarned, onDismissed)
-                                }
-                            }
-                        }
-
-                        override fun onAdFailedToLoad(error: LoadAdError) {
-                            runOnMain {
-                                if (handled) return@runOnMain
-                                handled = true
-                                handler.removeCallbacks(timeoutRunnable)
-                                onLoadingChanged(false)
-                                Log.w(TAG, "On-demand Rewarded load failed (${error.code}): ${error.message}")
-                                val toastMsg = if (BuildConfig.DEBUG) {
-                                    "Rewarded Err ${error.code}: ${error.message.take(40)}"
-                                } else {
-                                    "Ad unavailable right now (Code ${error.code}). Save with watermark or try again shortly."
-                                }
-                                Toast.makeText(activity, toastMsg, Toast.LENGTH_LONG).show()
-                                onAdUnavailable()
-                                retryRewarded()
-                            }
-                        }
-                    }
-                )
-            } catch (t: Throwable) {
+            val onFinalLoadFailure: (LoadAdError, Boolean) -> Unit = { error, bothFormatsMismatched ->
                 if (!handled) {
                     handled = true
                     handler.removeCallbacks(timeoutRunnable)
                     onLoadingChanged(false)
-                    Log.e(TAG, "On-demand Rewarded exception", t)
+                    Log.w(TAG, "On-demand Rewarded load failed (${error.code}): ${error.message}")
+                    val toastMsg = when {
+                        bothFormatsMismatched && BuildConfig.DEBUG ->
+                            "AdMob Unit $REWARDED_ID is not a Rewarded ad unit. Create a Rewarded unit in AdMob."
+                        bothFormatsMismatched ->
+                            "Rewarded ad format mismatch in AdMob config. Please save with watermark for now."
+                        BuildConfig.DEBUG ->
+                            "Rewarded Err ${error.code}: ${error.message.take(40)}"
+                        else ->
+                            "Ad unavailable right now (Code ${error.code}). Save with watermark or try again shortly."
+                    }
+                    Toast.makeText(activity, toastMsg, Toast.LENGTH_LONG).show()
                     onAdUnavailable()
+                    if (!bothFormatsMismatched) {
+                        retryRewarded()
+                    }
                 }
+            }
+
+            if (preferRewardedInterstitial) {
+                loadRewardedInterstitialOnDemand(
+                    activity = activity,
+                    isHandled = { handled },
+                    markHandled = {
+                        handled = true
+                        handler.removeCallbacks(timeoutRunnable)
+                        onLoadingChanged(false)
+                    },
+                    onRewardEarned = onRewardEarned,
+                    onAdUnavailable = onAdUnavailable,
+                    onDismissed = onDismissed,
+                    onFinalFailure = onFinalLoadFailure
+                )
+            } else {
+                loadStandardRewardedOnDemand(
+                    activity = activity,
+                    isHandled = { handled },
+                    markHandled = {
+                        handled = true
+                        handler.removeCallbacks(timeoutRunnable)
+                        onLoadingChanged(false)
+                    },
+                    onRewardEarned = onRewardEarned,
+                    onAdUnavailable = onAdUnavailable,
+                    onDismissed = onDismissed,
+                    onFinalFailure = onFinalLoadFailure
+                )
+            }
+        }
+    }
+
+    private fun loadStandardRewardedOnDemand(
+        activity: Activity,
+        isHandled: () -> Boolean,
+        markHandled: () -> Unit,
+        onRewardEarned: () -> Unit,
+        onAdUnavailable: () -> Unit,
+        onDismissed: (rewardEarned: Boolean) -> Unit,
+        onFinalFailure: (LoadAdError, Boolean) -> Unit
+    ) {
+        try {
+            RewardedAd.load(
+                activity.applicationContext,
+                REWARDED_ID,
+                AdRequest.Builder().build(),
+                object : RewardedAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedAd) {
+                        runOnMain {
+                            if (isHandled()) {
+                                rewardedAd = ad
+                                return@runOnMain
+                            }
+                            markHandled()
+                            rewardedFormatInvalid = false
+                            if (activity.isFinishing || activity.isDestroyed) {
+                                rewardedAd = ad
+                                onAdUnavailable()
+                            } else {
+                                presentRewardedAd(activity, ad, onRewardEarned, onDismissed)
+                            }
+                        }
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        runOnMain {
+                            if (isHandled()) return@runOnMain
+                            if (isFormatMismatchError(error)) {
+                                Log.w(TAG, "RewardedAd format mismatch; trying RewardedInterstitialAd on-demand")
+                                preferRewardedInterstitial = true
+                                loadRewardedInterstitialOnDemand(
+                                    activity = activity,
+                                    isHandled = isHandled,
+                                    markHandled = markHandled,
+                                    onRewardEarned = onRewardEarned,
+                                    onAdUnavailable = onAdUnavailable,
+                                    onDismissed = onDismissed,
+                                    onFinalFailure = onFinalFailure
+                                )
+                                return@runOnMain
+                            }
+                            onFinalFailure(error, false)
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            if (!isHandled()) {
+                markHandled()
+                Log.e(TAG, "On-demand Rewarded exception", t)
+                onAdUnavailable()
+            }
+        }
+    }
+
+    private fun loadRewardedInterstitialOnDemand(
+        activity: Activity,
+        isHandled: () -> Boolean,
+        markHandled: () -> Unit,
+        onRewardEarned: () -> Unit,
+        onAdUnavailable: () -> Unit,
+        onDismissed: (rewardEarned: Boolean) -> Unit,
+        onFinalFailure: (LoadAdError, Boolean) -> Unit
+    ) {
+        try {
+            RewardedInterstitialAd.load(
+                activity.applicationContext,
+                REWARDED_ID,
+                AdRequest.Builder().build(),
+                object : RewardedInterstitialAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedInterstitialAd) {
+                        runOnMain {
+                            if (isHandled()) {
+                                rewardedInterstitialAd = ad
+                                return@runOnMain
+                            }
+                            markHandled()
+                            rewardedFormatInvalid = false
+                            if (activity.isFinishing || activity.isDestroyed) {
+                                rewardedInterstitialAd = ad
+                                onAdUnavailable()
+                            } else {
+                                presentRewardedInterstitialAd(activity, ad, onRewardEarned, onDismissed)
+                            }
+                        }
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        runOnMain {
+                            if (isHandled()) return@runOnMain
+                            val mismatch = isFormatMismatchError(error)
+                            if (mismatch) {
+                                preferRewardedInterstitial = false
+                                rewardedFormatInvalid = true
+                            }
+                            onFinalFailure(error, mismatch)
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            if (!isHandled()) {
+                markHandled()
+                Log.e(TAG, "On-demand RewardedInterstitial exception", t)
+                onAdUnavailable()
             }
         }
     }
@@ -481,6 +672,52 @@ object AdManager {
         } catch (t: Throwable) {
             isShowingRewarded = false
             Log.e(TAG, "Rewarded show exception", t)
+            appContext?.let { preloadRewarded(it) }
+            onDismissed(false)
+        }
+    }
+
+    private fun presentRewardedInterstitialAd(
+        activity: Activity,
+        ad: RewardedInterstitialAd,
+        onRewardEarned: () -> Unit,
+        onDismissed: (rewardEarned: Boolean) -> Unit
+    ) {
+        isShowingRewarded = true
+        var rewardEarned = false
+
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                isShowingRewarded = false
+                appContext?.let { preloadRewarded(it) }
+                if (!rewardEarned) {
+                    Toast.makeText(
+                        activity,
+                        "Watch full ad to remove watermark.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                onDismissed(rewardEarned)
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                isShowingRewarded = false
+                Log.w(TAG, "Rewarded interstitial show failed: ${error.message}")
+                appContext?.let { preloadRewarded(it) }
+                onDismissed(false)
+            }
+        }
+
+        try {
+            ad.show(activity) {
+                if (!rewardEarned) {
+                    rewardEarned = true
+                    onRewardEarned()
+                }
+            }
+        } catch (t: Throwable) {
+            isShowingRewarded = false
+            Log.e(TAG, "Rewarded interstitial show exception", t)
             appContext?.let { preloadRewarded(it) }
             onDismissed(false)
         }
