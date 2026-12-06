@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
         AdManager.initialize(applicationContext)
         setContent {
             var isDarkTheme by remember { mutableStateOf(initialDark) }
-            SideEffect {
+            LaunchedEffect(isDarkTheme) {
                 val barStyle = if (isDarkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {

@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -732,6 +734,7 @@ private class BannerAdHolder(
     private val adContext: Context = context.findActivity() ?: context
     val container = FrameLayout(adContext)
     private var adView: AdView? = null
+    private var currentAdSize: AdSize? = null
     private val handler = Handler(Looper.getMainLooper())
 
     var hasLoaded = false
@@ -741,6 +744,7 @@ private class BannerAdHolder(
     private var retryCount = 0
     private var pendingLoadAfterLayout = false
     private var pendingRetry: Runnable? = null
+    private var debugErrorToastShown = false
 
     init {
         container.layoutParams = ViewGroup.LayoutParams(
@@ -781,6 +785,16 @@ private class BannerAdHolder(
         }
     }
 
+    fun setAdSize(adSize: AdSize) {
+        if (currentAdSize != adSize) {
+            currentAdSize = adSize
+            if (!hasLoaded && !isLoading) {
+                destroyCurrentAdView()
+                container.post { tryLoadIfReady() }
+            }
+        }
+    }
+
     fun setSdkInitialized(initialized: Boolean) {
         if (sdkInitialized == initialized) return
         sdkInitialized = initialized
@@ -803,13 +817,14 @@ private class BannerAdHolder(
 
     private fun ensureAdViewCreated(): AdView? {
         adView?.let { return it }
+        val targetSize = currentAdSize ?: return null
         if (isDisposed || !container.isAttachedToWindow) {
             return null
         }
 
         val view = AdView(adContext)
         view.adUnitId = AdManager.BANNER_ID
-        view.setAdSize(AdSize.BANNER)
+        view.setAdSize(targetSize)
         view.adListener = object : AdListener() {
             override fun onAdLoaded() {
                 if (isDisposed) return
@@ -828,19 +843,28 @@ private class BannerAdHolder(
                 view.requestLayout()
                 container.requestLayout()
                 onVisibilityChanged(true)
-                Log.d("TopBannerAd", "Standard 320x50 banner loaded")
+                Log.d("TopBannerAd", "Adaptive banner loaded (${targetSize.width}x${targetSize.height})")
             }
 
             override fun onAdFailedToLoad(error: LoadAdError) {
                 this@BannerAdHolder.isLoading = false
                 Log.w("TopBannerAd", "Banner load failed (${error.code}): ${error.message}")
+                if (BuildConfig.DEBUG && !debugErrorToastShown) {
+                    debugErrorToastShown = true
+                    Toast.makeText(
+                        adContext,
+                        "Banner Err ${error.code}: ${error.message.take(40)}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 if (!hasLoaded) {
+                    destroyCurrentAdView()
                     container.visibility = View.GONE
                     onVisibilityChanged(false)
                 }
                 if (isDisposed || hasLoaded || pendingRetry != null) return
 
-                val delays = longArrayOf(3_000L, 6_000L, 12_000L, 25_000L, 45_000L)
+                val delays = longArrayOf(3_000L, 6_000L, 12_000L, 20_000L, 30_000L)
                 val delay = delays[retryCount.coerceAtMost(delays.lastIndex)]
                 retryCount++
                 val retry = Runnable {
@@ -868,29 +892,30 @@ private class BannerAdHolder(
     }
 
     fun tryLoadIfReady(fromRetry: Boolean = false) {
-        if (isDisposed || !sdkInitialized || hasLoaded || isLoading) return
+        if (isDisposed || !sdkInitialized || hasLoaded || isLoading || currentAdSize == null) return
         if (!fromRetry && pendingRetry != null) return
         if (!container.isAttachedToWindow) return
 
-        val view = ensureAdViewCreated() ?: return
         container.visibility = View.VISIBLE
         onVisibilityChanged(true)
         if (container.height <= 0 || container.width <= 0) {
             pendingLoadAfterLayout = fromRetry || pendingLoadAfterLayout
             return
         }
+        val view = ensureAdViewCreated() ?: return
         pendingLoadAfterLayout = false
         isLoading = true
         view.post {
             if (isDisposed || hasLoaded || adView !== view) {
-                isLoading = false
+                this@BannerAdHolder.isLoading = false
                 return@post
             }
             try {
                 view.loadAd(AdRequest.Builder().build())
             } catch (t: Throwable) {
-                isLoading = false
+                this@BannerAdHolder.isLoading = false
                 if (!hasLoaded) {
+                    destroyCurrentAdView()
                     container.visibility = View.GONE
                     onVisibilityChanged(false)
                 }
@@ -901,6 +926,9 @@ private class BannerAdHolder(
 
     fun resume() {
         if (!isDisposed) {
+            if (!sdkInitialized) {
+                AdManager.initialize(adContext)
+            }
             try {
                 adView?.resume()
             } catch (_: Throwable) {
@@ -937,6 +965,7 @@ private class BannerAdHolder(
 @Composable
 fun TopBannerAd(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     var showBannerSpace by remember { mutableStateOf(true) }
     val holder = remember(context) {
         AdManager.initialize(context)
@@ -947,10 +976,6 @@ fun TopBannerAd(modifier: Modifier = Modifier) {
     }
     val isInitialized by AdManager.isInitializedFlow.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    LaunchedEffect(isInitialized, holder) {
-        holder.setSdkInitialized(isInitialized)
-    }
 
     DisposableEffect(lifecycleOwner, holder) {
         val observer = LifecycleEventObserver { _, event ->
@@ -968,7 +993,7 @@ fun TopBannerAd(modifier: Modifier = Modifier) {
     }
 
     // Keep navigationBars inset even when banner is 0dp so bottom tool buttons never go behind system nav buttons
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(
@@ -981,12 +1006,27 @@ fun TopBannerAd(modifier: Modifier = Modifier) {
             .testTag("banner_ad_container"),
         contentAlignment = Alignment.Center
     ) {
+        val adWidthDp = maxWidth.value.toInt().coerceAtLeast(320)
+        val adaptiveSize = remember(context, adWidthDp) {
+            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
+        }
+        val bannerHeightDp = remember(adaptiveSize, density, context) {
+            val px = adaptiveSize.getHeightInPixels(context)
+            with(density) { px.toDp() }.coerceAtLeast(52.dp)
+        }
+
+        LaunchedEffect(adaptiveSize, isInitialized, holder) {
+            holder.setAdSize(adaptiveSize)
+            holder.setSdkInitialized(isInitialized)
+        }
+
         AndroidView(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (showBannerSpace) 52.dp else 0.dp),
+                .height(if (showBannerSpace) bannerHeightDp else 0.dp),
             factory = { holder.container },
             update = {
+                holder.setAdSize(adaptiveSize)
                 holder.setSdkInitialized(isInitialized)
             }
         )
