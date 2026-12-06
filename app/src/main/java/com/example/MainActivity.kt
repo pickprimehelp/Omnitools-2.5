@@ -28,27 +28,50 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.tools.business.EmiCalculatorScreen
 import com.example.ui.tools.business.GstCalculatorScreen
 import com.example.ui.tools.business.InvoiceBillMakerScreen
+import com.example.ui.tools.business.ProFinanceToolsScreen
 import com.example.ui.tools.business.ProfitDiscountCalculatorScreen
+import com.example.ui.tools.business.ShoppingAndCashToolsScreen
+import com.example.ui.tools.creator.ChannelNameAndSeoSlugScreen
 import com.example.ui.tools.creator.HashtagAndTagGeneratorScreen
+import com.example.ui.tools.creator.StylishGamingAndEmojiArtScreen
+import com.example.ui.tools.creator.TeleprompterScreen
 import com.example.ui.tools.creator.VideoFileSizeCalculatorScreen
+import com.example.ui.tools.creator.WhatsAppDirectAndRepeaterScreen
 import com.example.ui.tools.creator.YouTubeRevenueCalculatorScreen
 import com.example.ui.tools.creator.YouTubeTitleGeneratorScreen
 import com.example.ui.tools.daily.AgeCalculatorScreen
 import com.example.ui.tools.daily.BmiCalculatorScreen
+import com.example.ui.tools.daily.CompassAndLevelScreen
+import com.example.ui.tools.daily.HealthAndPlannerToolsScreen
+import com.example.ui.tools.daily.LifestyleFocusAndSpinScreen
+import com.example.ui.tools.daily.QrBarcodeScannerScreen
 import com.example.ui.tools.daily.QrCodeGeneratorScreen
+import com.example.ui.tools.daily.SoundDecibelMeterScreen
 import com.example.ui.tools.daily.StopwatchAndTimerScreen
+import com.example.ui.tools.daily.StudentAndCalcToolsScreen
 import com.example.ui.tools.daily.UnitConverterScreen
+import com.example.ui.tools.design.CertificateMakerScreen
+import com.example.ui.tools.design.DpBorderAndGridScreen
+import com.example.ui.tools.design.FestivalPosterAndMemeScreen
 import com.example.ui.tools.design.InvitationCardMakerScreen
 import com.example.ui.tools.design.ReelsMakerScreen
+import com.example.ui.tools.design.ResumeMakerScreen
+import com.example.ui.tools.design.SignaturePadScreen
 import com.example.ui.tools.design.StatusMakerScreen
+import com.example.ui.tools.design.VisitingCardMakerScreen
 import com.example.ui.tools.design.WeddingCardMakerScreen
 import com.example.ui.tools.design.YouTubeThumbnailMakerScreen
 import com.example.ui.tools.fonts.FontsMakerScreen
+import com.example.ui.tools.image.ColorPickerAndExifScreen
 import com.example.ui.tools.image.ImageCompressorScreen
 import com.example.ui.tools.image.ImageQualityCheckerScreen
 import com.example.ui.tools.image.PassportPhotoMakerScreen
+import com.example.ui.tools.image.PhotoCollageMakerScreen
+import com.example.ui.tools.image.ProPhotoFiltersAndTransformScreen
 import com.example.ui.tools.pdf.CaseConverterScreen
+import com.example.ui.tools.pdf.PasswordAndSecurityToolsScreen
 import com.example.ui.tools.pdf.PhotoToPdfScreen
+import com.example.ui.tools.pdf.TextDevAndMarkdownToolsScreen
 import com.example.ui.tools.pdf.TextToPdfScreen
 import com.example.ui.tools.pdf.WordAndCharacterCounterScreen
 import com.example.ui.tools.voice.VoiceChangerScreen
@@ -109,6 +132,15 @@ fun OmniToolsApp(
                 )
 
                 // Design & Cards
+                "resume_maker" -> ResumeMakerScreen(isBiodataMode = false, onBack = goBack)
+                "cv_biodata_maker" -> ResumeMakerScreen(isBiodataMode = true, onBack = goBack)
+                "visiting_card" -> VisitingCardMakerScreen(onBack = goBack)
+                "certificate_maker" -> CertificateMakerScreen(onBack = goBack)
+                "festival_poster" -> FestivalPosterAndMemeScreen(isMemeMode = false, onBack = goBack)
+                "meme_maker" -> FestivalPosterAndMemeScreen(isMemeMode = true, onBack = goBack)
+                "signature_pad" -> SignaturePadScreen(onBack = goBack)
+                "ig_grid_splitter" -> DpBorderAndGridScreen(isGridMode = true, onBack = goBack)
+                "dp_border_maker" -> DpBorderAndGridScreen(isGridMode = false, onBack = goBack)
                 "wedding_card" -> WeddingCardMakerScreen(onBack = goBack)
                 "invitation_card" -> InvitationCardMakerScreen(onBack = goBack)
                 "status_maker" -> StatusMakerScreen(onBack = goBack)
@@ -116,7 +148,15 @@ fun OmniToolsApp(
                 "yt_thumbnail" -> YouTubeThumbnailMakerScreen(onBack = goBack)
                 "fonts_maker" -> FontsMakerScreen(onBack = goBack)
 
-                // Creator Tools
+                // Creator & Social Tools
+                "wa_direct_chat" -> WhatsAppDirectAndRepeaterScreen(mode = 0, onBack = goBack)
+                "text_repeater" -> WhatsAppDirectAndRepeaterScreen(mode = 1, onBack = goBack)
+                "invisible_text" -> WhatsAppDirectAndRepeaterScreen(mode = 2, onBack = goBack)
+                "stylish_gaming_name" -> StylishGamingAndEmojiArtScreen(isEmojiArt = false, onBack = goBack)
+                "emoji_text_art" -> StylishGamingAndEmojiArtScreen(isEmojiArt = true, onBack = goBack)
+                "teleprompter" -> TeleprompterScreen(onBack = goBack)
+                "yt_channel_name" -> ChannelNameAndSeoSlugScreen(isSeoSlug = false, onBack = goBack)
+                "seo_slug_gen" -> ChannelNameAndSeoSlugScreen(isSeoSlug = true, onBack = goBack)
                 "yt_title_gen" -> YouTubeTitleGeneratorScreen(initialMode = 0, onBack = goBack)
                 "shorts_title_gen" -> YouTubeTitleGeneratorScreen(initialMode = 1, onBack = goBack)
                 "yt_desc_gen" -> YouTubeTitleGeneratorScreen(initialMode = 2, onBack = goBack)
@@ -129,6 +169,16 @@ fun OmniToolsApp(
                 "thumbnail_size" -> VideoFileSizeCalculatorScreen(initialMode = 1, onBack = goBack)
 
                 // Business & Finance
+                "sip_calc" -> ProFinanceToolsScreen(mode = 0, onBack = goBack)
+                "fd_rd_calc" -> ProFinanceToolsScreen(mode = 1, onBack = goBack)
+                "compound_interest" -> ProFinanceToolsScreen(mode = 2, onBack = goBack)
+                "ppf_calc" -> ProFinanceToolsScreen(mode = 3, onBack = goBack)
+                "roi_cagr_calc" -> ProFinanceToolsScreen(mode = 4, onBack = goBack)
+                "jewellery_calc" -> ShoppingAndCashToolsScreen(mode = 0, onBack = goBack)
+                "split_bill" -> ShoppingAndCashToolsScreen(mode = 1, onBack = goBack)
+                "fuel_mileage" -> ShoppingAndCashToolsScreen(mode = 2, onBack = goBack)
+                "electricity_bill" -> ShoppingAndCashToolsScreen(mode = 3, onBack = goBack)
+                "currency_denomination" -> ShoppingAndCashToolsScreen(mode = 4, onBack = goBack)
                 "invoice_maker" -> InvoiceBillMakerScreen(onBack = goBack)
                 "gst_calc" -> GstCalculatorScreen(initialMode = 0, onBack = goBack)
                 "tax_calc" -> GstCalculatorScreen(initialMode = 1, onBack = goBack)
@@ -141,6 +191,12 @@ fun OmniToolsApp(
                 "tip_calc" -> ProfitDiscountCalculatorScreen(initialMode = 3, onBack = goBack)
 
                 // Image Tools
+                "photo_collage" -> PhotoCollageMakerScreen(onBack = goBack)
+                "photo_filters" -> ProPhotoFiltersAndTransformScreen(mode = 0, onBack = goBack)
+                "photo_watermark" -> ProPhotoFiltersAndTransformScreen(mode = 1, onBack = goBack)
+                "rotate_flip_photo" -> ProPhotoFiltersAndTransformScreen(mode = 2, onBack = goBack)
+                "color_picker_photo" -> ColorPickerAndExifScreen(isExifMode = false, onBack = goBack)
+                "exif_viewer" -> ColorPickerAndExifScreen(isExifMode = true, onBack = goBack)
                 "image_compressor" -> ImageCompressorScreen(initialMode = 0, onBack = goBack)
                 "image_resizer" -> ImageCompressorScreen(initialMode = 1, onBack = goBack)
                 "format_converter" -> ImageCompressorScreen(initialMode = 2, onBack = goBack)
@@ -149,7 +205,14 @@ fun OmniToolsApp(
                 "image_quality", "image_cropper" -> ImageQualityCheckerScreen(initialMode = 0, onBack = goBack)
                 "blur_image" -> ImageQualityCheckerScreen(initialMode = 1, onBack = goBack)
 
-                // PDF & Document
+                // PDF, Text & Security
+                "password_gen" -> PasswordAndSecurityToolsScreen(mode = 0, onBack = goBack)
+                "text_encryptor" -> PasswordAndSecurityToolsScreen(mode = 1, onBack = goBack)
+                "morse_binary" -> PasswordAndSecurityToolsScreen(mode = 2, onBack = goBack)
+                "line_cleaner" -> TextDevAndMarkdownToolsScreen(mode = 0, onBack = goBack)
+                "find_replace_text" -> TextDevAndMarkdownToolsScreen(mode = 1, onBack = goBack)
+                "json_formatter" -> TextDevAndMarkdownToolsScreen(mode = 2, onBack = goBack)
+                "markdown_preview" -> TextDevAndMarkdownToolsScreen(mode = 3, onBack = goBack)
                 "image_to_pdf_quick", "pdf_merger" -> PhotoToPdfScreen(onBack = goBack)
                 "text_to_pdf" -> TextToPdfScreen(onBack = goBack)
                 "word_counter" -> WordAndCharacterCounterScreen(isCharacterFocus = false, onBack = goBack)
@@ -159,7 +222,25 @@ fun OmniToolsApp(
                 // Voice & Audio
                 "voice_changer" -> VoiceChangerScreen(onBack = goBack)
 
-                // Daily Utilities
+                // Daily, Student, Sensors & Health
+                "qr_barcode_scanner" -> QrBarcodeScannerScreen(onBack = goBack)
+                "scientific_calc" -> StudentAndCalcToolsScreen(mode = 0, onBack = goBack)
+                "cgpa_calc" -> StudentAndCalcToolsScreen(mode = 1, onBack = goBack)
+                "attendance_calc" -> StudentAndCalcToolsScreen(mode = 2, onBack = goBack)
+                "roman_numeral" -> StudentAndCalcToolsScreen(mode = 3, onBack = goBack)
+                "compass_level" -> CompassAndLevelScreen(onBack = goBack)
+                "sound_meter" -> SoundDecibelMeterScreen(onBack = goBack)
+                "pomodoro_timer" -> LifestyleFocusAndSpinScreen(mode = 0, onBack = goBack)
+                "spin_wheel" -> LifestyleFocusAndSpinScreen(mode = 1, onBack = goBack)
+                "tally_counter" -> LifestyleFocusAndSpinScreen(mode = 2, onBack = goBack)
+                "random_number_gen" -> LifestyleFocusAndSpinScreen(mode = 3, onBack = goBack)
+                "water_intake" -> HealthAndPlannerToolsScreen(mode = 0, onBack = goBack)
+                "calorie_bmr" -> HealthAndPlannerToolsScreen(mode = 1, onBack = goBack)
+                "body_fat_calc" -> HealthAndPlannerToolsScreen(mode = 2, onBack = goBack)
+                "due_date_calc" -> HealthAndPlannerToolsScreen(mode = 3, onBack = goBack)
+                "world_meeting" -> HealthAndPlannerToolsScreen(mode = 4, onBack = goBack)
+                "aspect_ratio_calc" -> HealthAndPlannerToolsScreen(mode = 5, onBack = goBack)
+                "goal_countdown" -> HealthAndPlannerToolsScreen(mode = 6, onBack = goBack)
                 "qr_generator" -> QrCodeGeneratorScreen(initialIsBarcode = false, onBack = goBack)
                 "barcode_generator" -> QrCodeGeneratorScreen(initialIsBarcode = true, onBack = goBack)
                 "age_calculator" -> AgeCalculatorScreen(initialMode = 0, onBack = goBack)

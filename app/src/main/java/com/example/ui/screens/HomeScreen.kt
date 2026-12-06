@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
@@ -137,7 +138,7 @@ fun HomeScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search 40+ pro tools...", fontSize = 13.sp) },
+                            placeholder = { Text("Search ${ToolRegistry.allTools.size}+ pro tools...", fontSize = 13.sp) },
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(onClick = {
@@ -346,7 +347,7 @@ fun HomeScreen(
                         Text("Enjoying OmniTools Studio?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "A 5-star Play Store rating helps us keep all 40+ pro tools updated and free.",
+                            "A 5-star Play Store rating helps us keep all ${ToolRegistry.allTools.size}+ pro tools updated and free.",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -424,7 +425,7 @@ fun HomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "OmniTools Studio brings 40+ pro design, creator, GST invoicing, image editing, PDF, voice & utility tools offline on your device.",
+                        "OmniTools Studio brings ${ToolRegistry.allTools.size}+ pro design, resume, creator, GST invoicing, image editing, PDF, voice & utility tools offline on your device.",
                         fontSize = 14.sp
                     )
                     Button(
@@ -513,7 +514,7 @@ private fun StudioHeroBanner(onQuickLaunch: (String) -> Unit) {
                     }
                     Surface(color = GoldAccent, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = "40+ TOOLS",
+                            text = "${ToolRegistry.allTools.size} TOOLS",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             color = Color(0xFF1E1B4B),
                             fontSize = 10.sp,
@@ -523,7 +524,7 @@ private fun StudioHeroBanner(onQuickLaunch: (String) -> Unit) {
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Create Royal Cards, Thumbnails & GST Bills",
+                    text = "Create Resumes, Royal Cards & GST Bills",
                     color = Color.White,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -532,13 +533,16 @@ private fun StudioHeroBanner(onQuickLaunch: (String) -> Unit) {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Studio-grade offline tools for creators, weddings, shops & everyday work.",
+                    text = "Studio-grade offline tools for resumes, creators, weddings, shops & daily work.",
                     color = Color.White.copy(alpha = 0.86f),
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        HeroQuickChip("Resume Maker", Icons.Default.ContactPage) { onQuickLaunch("resume_maker") }
+                    }
                     item {
                         HeroQuickChip("Wedding Card", Icons.Default.Favorite) { onQuickLaunch("wedding_card") }
                     }

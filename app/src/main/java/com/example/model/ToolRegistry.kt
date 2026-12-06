@@ -2,54 +2,95 @@ package com.example.model
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.ChangeCircle
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Discount
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FilterVintage
+import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Percent
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Transform
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.ui.graphics.Color
 import androidx.core.app.NotificationCompat
 
 object ToolRegistry {
     val allTools: List<ToolItem> = listOf(
+        ToolItem(
+            id = "resume_maker",
+            title = "Pro Resume & CV Builder",
+            description = "Build ATS & executive resumes with Profile Photo upload, Experience, Skills & print-ready A4 PDF export",
+            category = ToolCategory.DESIGN,
+            icon = Icons.Default.ContactPage,
+            iconColor = Color(0xFF2563EB),
+            isFeatured = true,
+            isPopular = true
+        ),
         ToolItem(
             id = "wedding_card",
             title = "Wedding Card Maker",
@@ -559,6 +600,69 @@ object ToolRegistry {
             iconColor = Color(0xFFEF4444),
             isFeatured = false,
             isPopular = false
-        )
+        ),
+        // --- 57 Additional Pro Tools (Total 105 Tools) ---
+        ToolItem("cv_biodata_maker", "Marriage & Job Bio-Data Maker", "Create formatted Bio-Data PDF with Photo upload, family details & contact card", ToolCategory.DESIGN, Icons.Default.Badge, Color(0xFFBE185D), isFeatured = false, isPopular = true),
+        ToolItem("visiting_card", "Visiting / Business Card Maker", "Design executive digital business cards with Logo/Photo & scannable QR code", ToolCategory.DESIGN, Icons.Default.Badge, Color(0xFF0F766E), isFeatured = true, isPopular = true),
+        ToolItem("certificate_maker", "Certificate & Award Studio", "Create custom achievement certificates with gold seals & royal borders", ToolCategory.DESIGN, Icons.Default.WorkspacePremium, Color(0xFFD97706)),
+        ToolItem("festival_poster", "Festival & Quote Poster Maker", "Design branded festive wishes & business greeting posters with photo", ToolCategory.DESIGN, Icons.Default.AutoAwesome, Color(0xFFEA580C)),
+        ToolItem("meme_maker", "Meme & Viral Card Studio", "Create viral impact-font memes with your photos and handle tags", ToolCategory.DESIGN, Icons.Default.EmojiEmotions, Color(0xFF7C3AED)),
+        ToolItem("signature_pad", "Digital Signature Pad", "Draw smooth handwritten signatures and export transparent PNGs for PDFs", ToolCategory.DESIGN, Icons.Default.Draw, Color(0xFF1E293B), isPopular = true),
+        ToolItem("ig_grid_splitter", "Instagram 3x3 Grid Splitter", "Slice any wide photo into 3x1, 3x2, or 3x3 tiles for Instagram profile grids", ToolCategory.DESIGN, Icons.Default.GridView, Color(0xFFD946EF)),
+        ToolItem("dp_border_maker", "Profile DP Glow Frame Maker", "Add Instagram glow, Neon cyan, or Royal gold circular borders to your DP", ToolCategory.DESIGN, Icons.Default.Brush, Color(0xFFEC4899)),
+
+        ToolItem("wa_direct_chat", "WhatsApp Direct Chat", "Start WhatsApp chats directly without saving phone numbers to contacts", ToolCategory.CREATOR, Icons.AutoMirrored.Filled.Send, Color(0xFF16A34A), isFeatured = true, isPopular = true),
+        ToolItem("text_repeater", "Text Repeater (500x)", "Repeat any message or emoji up to 500 times with numbering & instant share", ToolCategory.CREATOR, Icons.Default.Repeat, Color(0xFF3B82F6)),
+        ToolItem("stylish_gaming_name", "Stylish Gaming Name Maker", "Generate BGMI, Free Fire & IG fancy unicode names with pro symbols", ToolCategory.CREATOR, Icons.Default.AutoAwesome, Color(0xFF9333EA), isPopular = true),
+        ToolItem("emoji_text_art", "Emoji & Symbol Art Maker", "Convert words into bold emoji banners & decorative social media dividers", ToolCategory.CREATOR, Icons.Default.EmojiEmotions, Color(0xFFF59E0B)),
+        ToolItem("invisible_text", "Invisible Blank Message", "Generate zero-width blank messages for WhatsApp & clean IG bio spacing", ToolCategory.CREATOR, Icons.Default.Subtitles, Color(0xFF64748B)),
+        ToolItem("teleprompter", "Video Script Teleprompter", "Auto-scrolling script prompter with speed WPM, text size & mirror mode", ToolCategory.CREATOR, Icons.Default.Videocam, Color(0xFFDC2626), isPopular = true),
+        ToolItem("yt_channel_name", "Channel & Brand Name Maker", "Generate unique YouTube channel names and @handles from your niche", ToolCategory.CREATOR, Icons.Default.EditNote, Color(0xFF2563EB)),
+        ToolItem("seo_slug_gen", "SEO URL & UTM Link Builder", "Generate clean SEO article slugs and UTM campaign tracking links", ToolCategory.CREATOR, Icons.Default.Link, Color(0xFF0D9488)),
+
+        ToolItem("sip_calc", "SIP & Mutual Fund Calculator", "Calculate wealth corpus with annual Step-Up % and invested vs gain chart", ToolCategory.BUSINESS, Icons.AutoMirrored.Filled.TrendingUp, Color(0xFF16A34A), isPopular = true),
+        ToolItem("fd_rd_calc", "FD & RD Maturity Calculator", "Compute Fixed Deposit & Recurring Deposit interest with quarterly compounding", ToolCategory.BUSINESS, Icons.Default.AccountBalance, Color(0xFF0284C7)),
+        ToolItem("compound_interest", "Compound Interest Pro", "Calculate interest across monthly, quarterly, half-yearly & yearly compounding", ToolCategory.BUSINESS, Icons.Default.Calculate, Color(0xFF4F46E5)),
+        ToolItem("ppf_calc", "PPF Retirement Calculator", "Plan 15–35 year tax-free Public Provident Fund maturity corpus", ToolCategory.BUSINESS, Icons.Default.Savings, Color(0xFF059669)),
+        ToolItem("jewellery_calc", "Gold Jewellery Price Calc", "Calculate 24K/22K/18K gold bill with making charges and 3% GST breakdown", ToolCategory.BUSINESS, Icons.Default.MonetizationOn, Color(0xFFD97706), isPopular = true),
+        ToolItem("split_bill", "Trip & Group Bill Splitter", "Split group expenses fairly and calculate exact Who-Owes-Whom settlements", ToolCategory.BUSINESS, Icons.Default.Groups, Color(0xFF7C3AED), isPopular = true),
+        ToolItem("fuel_mileage", "Fuel Cost & Mileage Pro", "Estimate trip fuel requirement, total cost and cost-per-km accurately", ToolCategory.BUSINESS, Icons.Default.LocalGasStation, Color(0xFFEA580C)),
+        ToolItem("electricity_bill", "Electricity Bill Estimator", "Estimate monthly electricity bill from consumed kWh units and fixed load", ToolCategory.BUSINESS, Icons.Default.Bolt, Color(0xFFEAB308)),
+        ToolItem("currency_denomination", "Cash Denomination Counter", "Count ₹500 to ₹1 currency notes and coins with instant grand total", ToolCategory.BUSINESS, Icons.Default.Payments, Color(0xFF15803D)),
+        ToolItem("roi_cagr_calc", "ROI & CAGR Calculator", "Calculate annualized CAGR return percentage from initial and final value", ToolCategory.BUSINESS, Icons.Default.Percent, Color(0xFF0369A1)),
+
+        ToolItem("photo_collage", "Photo Collage Maker", "Combine 2 to 4 photos into clean grid collages with custom spacing & export", ToolCategory.IMAGE, Icons.Default.PhotoLibrary, Color(0xFF2563EB), isPopular = true),
+        ToolItem("photo_filters", "Pro Photo Filters Studio", "Apply Noir B&W, Vintage Sepia, Warm Glow, Cool Cyan & Vivid HDR filters", ToolCategory.IMAGE, Icons.Default.FilterVintage, Color(0xFFDB2777)),
+        ToolItem("photo_watermark", "Custom Watermark Adder", "Protect your photos with custom brand text or diagonal tiled watermarks", ToolCategory.IMAGE, Icons.Default.Shield, Color(0xFF0F766E)),
+        ToolItem("rotate_flip_photo", "Rotate, Flip & Polaroid", "Rotate 90°, mirror flip images and wrap photos in classic Polaroid frames", ToolCategory.IMAGE, Icons.AutoMirrored.Filled.RotateRight, Color(0xFF7C3AED)),
+        ToolItem("color_picker_photo", "Color Picker & Palette Studio", "Extract dominant HEX & RGB color palettes from any gallery image", ToolCategory.IMAGE, Icons.Default.ColorLens, Color(0xFFF43F5E), isPopular = true),
+        ToolItem("exif_viewer", "Photo EXIF & Privacy Cleaner", "Inspect camera metadata and export a clean copy stripped of GPS/EXIF data", ToolCategory.IMAGE, Icons.Default.Shield, Color(0xFF0284C7)),
+
+        ToolItem("password_gen", "Password & Strength Studio", "Generate unbreakable random passwords with entropy bits & crack strength meter", ToolCategory.PDF_DOC, Icons.Default.Password, Color(0xFF16A34A), isPopular = true),
+        ToolItem("text_encryptor", "Message Encryptor & Base64", "Lock secret messages with passphrase encryption plus Base64 & URL encoding", ToolCategory.PDF_DOC, Icons.Default.Lock, Color(0xFFDC2626)),
+        ToolItem("line_cleaner", "Line Cleaner & Sorter", "Remove duplicate lines, strip empty lines, add numbers & sort A–Z", ToolCategory.PDF_DOC, Icons.Default.EditNote, Color(0xFF2563EB)),
+        ToolItem("find_replace_text", "Find & Replace Pro", "Bulk find and replace words across large text with case-sensitive toggle", ToolCategory.PDF_DOC, Icons.Default.FindReplace, Color(0xFF9333EA)),
+        ToolItem("morse_binary", "Morse & Binary Translator", "Convert text instantly to and from Morse code and 8-bit Binary bytes", ToolCategory.PDF_DOC, Icons.Default.Code, Color(0xFF0D9488)),
+        ToolItem("json_formatter", "JSON Formatter & Validator", "Pretty-print, minify and detect syntax errors in JSON payloads offline", ToolCategory.PDF_DOC, Icons.Default.Code, Color(0xFFF59E0B)),
+        ToolItem("markdown_preview", "Markdown to PDF Studio", "Write Markdown notes, preview cleanly and export formatted A4 PDFs", ToolCategory.PDF_DOC, Icons.Default.PictureAsPdf, Color(0xFFE11D48)),
+
+        ToolItem("qr_barcode_scanner", "QR & Barcode Scanner", "Scan QR codes & barcodes from Camera or Gallery images & open UPI/URL links", ToolCategory.DAILY, Icons.Default.QrCodeScanner, Color(0xFF2563EB), isFeatured = true, isPopular = true),
+        ToolItem("scientific_calc", "Scientific Calculator", "Full expression calculator with sin, cos, tan, log, ln, sqrt, powers & π", ToolCategory.DAILY, Icons.Default.Calculate, Color(0xFF4F46E5), isPopular = true),
+        ToolItem("cgpa_calc", "CGPA / SGPA Calculator", "Compute semester SGPA/CGPA from credits & grades with percentage conversion", ToolCategory.DAILY, Icons.Default.School, Color(0xFF059669)),
+        ToolItem("attendance_calc", "75% Attendance Tracker", "Check how many classes you can skip or must attend to hit 75% criteria", ToolCategory.DAILY, Icons.Default.School, Color(0xFFEA580C), isPopular = true),
+        ToolItem("pomodoro_timer", "Pomodoro Focus Timer", "25m Focus & Break productivity timer with audio chime & session counter", ToolCategory.DAILY, Icons.Default.Timer, Color(0xFFDC2626)),
+        ToolItem("spin_wheel", "Spin Wheel, Dice & Coin", "Animated decision wheel with custom choices plus Coin Toss & Dice roller", ToolCategory.DAILY, Icons.Default.Casino, Color(0xFF9333EA), isPopular = true),
+        ToolItem("tally_counter", "Tally & Tasbeeh Counter", "Haptic digital clicker counter with 33/108/1000 goal ring & undo", ToolCategory.DAILY, Icons.Default.CenterFocusStrong, Color(0xFF0D9488)),
+        ToolItem("compass_level", "Compass & Spirit Level", "Live 360° magnetic compass & 2D bubble leveler using device sensors", ToolCategory.DAILY, Icons.Default.Explore, Color(0xFF0284C7)),
+        ToolItem("sound_meter", "Sound Decibel (dB) Meter", "Measure real ambient room & traffic noise in dB using your microphone", ToolCategory.DAILY, Icons.Default.GraphicEq, Color(0xFFDB2777)),
+        ToolItem("roman_numeral", "Roman & Number to Words", "Convert numbers to Roman numerals and Indian Lakh/Crore words", ToolCategory.DAILY, Icons.Default.FormatSize, Color(0xFF6366F1)),
+        ToolItem("water_intake", "Daily Water Intake Calc", "Find exact daily hydration liters & glasses based on weight and exercise", ToolCategory.DAILY, Icons.Default.WaterDrop, Color(0xFF0EA5E9)),
+        ToolItem("calorie_bmr", "Calorie, BMR & Macro Pro", "Calculate daily maintenance calories, fat loss target & protein/carb macros", ToolCategory.DAILY, Icons.Default.FitnessCenter, Color(0xFF16A34A)),
+        ToolItem("body_fat_calc", "Body Fat % & Lean Mass", "Estimate body fat percentage and lean muscle mass via US Navy formula", ToolCategory.DAILY, Icons.Default.FitnessCenter, Color(0xFF7C3AED)),
+        ToolItem("due_date_calc", "Pregnancy Due Date Tracker", "Track estimated due date, pregnancy week and trimester from LMP date", ToolCategory.DAILY, Icons.Default.CalendarMonth, Color(0xFFEC4899)),
+        ToolItem("world_meeting", "Global Meeting Time Planner", "Compare India IST meeting hours across US, UK, UAE, Singapore & Tokyo", ToolCategory.DAILY, Icons.Default.Language, Color(0xFF2563EB)),
+        ToolItem("aspect_ratio_calc", "Aspect Ratio & PPI Checker", "Calculate simplified screen ratios (16:9, 21:9) and display pixel density PPI", ToolCategory.DAILY, Icons.Default.AspectRatio, Color(0xFF0891B2)),
+        ToolItem("random_number_gen", "Random Number & Winner Picker", "Generate random numbers or unique lottery picks within any min/max range", ToolCategory.DAILY, Icons.Default.Casino, Color(0xFFD97706)),
+        ToolItem("goal_countdown", "Goal & Exam Countdown", "Track remaining days, weeks & hours until your exam or target launch date", ToolCategory.DAILY, Icons.Default.CalendarMonth, Color(0xFF10B981))
     )
 }
