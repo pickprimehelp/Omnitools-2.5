@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.play.services.ads)
     implementation(libs.zxing.core)
     implementation(libs.androidx.fragment)
+    implementation(libs.androidx.work.runtime.ktx)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

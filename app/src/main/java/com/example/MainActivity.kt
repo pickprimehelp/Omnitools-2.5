@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationCompat
 import com.example.ads.AdManager
 import com.example.ads.TopBannerAd
+import com.example.notifications.DailyReminderScheduler
 import com.example.ui.screens.HomeScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.tools.business.EmiCalculatorScreen
@@ -77,11 +79,16 @@ import com.example.ui.tools.pdf.WordAndCharacterCounterScreen
 import com.example.ui.tools.voice.VoiceChangerScreen
 
 class MainActivity : ComponentActivity() {
+    private var pendingToolId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("omnitools_prefs", Context.MODE_PRIVATE)
         val initialDark = prefs.getBoolean("is_dark_theme", false)
         AdManager.initialize(applicationContext)
+        DailyReminderScheduler.scheduleDaily(applicationContext, forceReplace = false)
+        pendingToolId = extractToolId(intent)
+
         setContent {
             var isDarkTheme by remember { mutableStateOf(initialDark) }
             LaunchedEffect(isDarkTheme) {
@@ -95,6 +102,8 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 OmniToolsApp(
                     isDarkTheme = isDarkTheme,
+                    pendingNotificationTool = pendingToolId,
+                    onConsumeNotificationTool = { pendingToolId = null },
                     onToggleTheme = {
                         val next = !isDarkTheme
                         isDarkTheme = next
@@ -104,14 +113,34 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = extractToolId(intent)
+        if (target != null) {
+            pendingToolId = target
+        }
+    }
+
+    private fun extractToolId(intent: Intent?): String? =
+        intent?.getStringExtra(DailyReminderScheduler.EXTRA_OPEN_TOOL_ID)?.takeIf { it.isNotBlank() }
 }
 
 @Composable
 fun OmniToolsApp(
     isDarkTheme: Boolean,
+    pendingNotificationTool: String? = null,
+    onConsumeNotificationTool: () -> Unit = {},
     onToggleTheme: () -> Unit
 ) {
     var activeToolId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingNotificationTool) {
+        if (!pendingNotificationTool.isNullOrBlank()) {
+            activeToolId = pendingNotificationTool
+            onConsumeNotificationTool()
+        }
+    }
     val goBack: () -> Unit = { activeToolId = null }
 
     Scaffold(
