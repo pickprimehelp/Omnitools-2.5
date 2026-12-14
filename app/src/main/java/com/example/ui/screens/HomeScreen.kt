@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,8 +37,6 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -62,7 +59,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -95,7 +91,6 @@ import com.example.model.ToolCategory
 import com.example.model.ToolItem
 import com.example.model.ToolRegistry
 import com.example.notifications.DailyReminderScheduler
-import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.IndigoPrimary
 import com.example.ui.theme.PlayfairDisplayFamily
@@ -119,17 +114,12 @@ fun HomeScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showRatingDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showNotificationDialog by remember { mutableStateOf(false) }
-    var dailyReminderEnabled by remember { mutableStateOf(DailyReminderScheduler.isDailyEnabled(context)) }
-    var reminderHour by remember { mutableIntStateOf(DailyReminderScheduler.getReminderTime(context).first) }
-    var hasNotifPermission by remember { mutableStateOf(DailyReminderScheduler.hasNotificationPermission(context)) }
     var userRating by remember { mutableIntStateOf(5) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasNotifPermission = granted || DailyReminderScheduler.hasNotificationPermission(context)
-        if (granted && dailyReminderEnabled) {
+        if (granted) {
             DailyReminderScheduler.scheduleDaily(context, forceReplace = true)
             Toast.makeText(context, "Daily smart reminders activated!", Toast.LENGTH_SHORT).show()
         }
@@ -138,7 +128,6 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         DailyReminderScheduler.scheduleDaily(context, forceReplace = false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            dailyReminderEnabled &&
             !DailyReminderScheduler.hasNotificationPermission(context) &&
             !DailyReminderScheduler.wasPermissionAsked(context)
         ) {
@@ -228,26 +217,15 @@ fun HomeScreen(
                             Icon(Icons.Default.Search, contentDescription = "Search Tools")
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            hasNotifPermission = DailyReminderScheduler.hasNotificationPermission(context)
-                            showNotificationDialog = true
-                        },
-                        modifier = Modifier.testTag("daily_notification_button")
-                    ) {
-                        val notifActive = dailyReminderEnabled && hasNotifPermission
-                        Icon(
-                            imageVector = if (notifActive) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
-                            contentDescription = "Daily Reminder Notifications",
-                            tint = if (notifActive) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     IconButton(onClick = onToggleTheme, modifier = Modifier.testTag("theme_toggle_button")) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = if (isDarkTheme) "Switch to Light Theme" else "Switch to Dark Theme",
                             tint = if (isDarkTheme) GoldAccent else MaterialTheme.colorScheme.primary
                         )
+                    }
+                    IconButton(onClick = { showRatingDialog = true }, modifier = Modifier.testTag("rate_app_button")) {
+                        Icon(Icons.Default.Star, contentDescription = "Rate App", tint = GoldAccent)
                     }
                     IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.testTag("about_button")) {
                         Icon(Icons.Default.Info, contentDescription = "About, Share & Privacy")
@@ -480,28 +458,6 @@ fun HomeScreen(
                     Button(
                         onClick = {
                             showInfoDialog = false
-                            showNotificationDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Daily Reminders")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showInfoDialog = false
-                            showRatingDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rate OmniTools 5★")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showInfoDialog = false
                             shareApp(context)
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -525,96 +481,6 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showInfoDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    if (showNotificationDialog) {
-        AlertDialog(
-            onDismissRequest = { showNotificationDialog = false },
-            title = { Text("Daily Tool Reminders", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Get one helpful daily reminder with quick shortcuts to Resume, Invoice, Card, PDF & Calculator tools.",
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.sp
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Automatic Daily Notification", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(
-                                if (dailyReminderEnabled && hasNotifPermission) "Active • Scheduled daily"
-                                else if (dailyReminderEnabled) "Permission required on Android 13+"
-                                else "Paused",
-                                fontSize = 12.sp,
-                                color = if (dailyReminderEnabled && hasNotifPermission) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = dailyReminderEnabled,
-                            onCheckedChange = { checked ->
-                                dailyReminderEnabled = checked
-                                DailyReminderScheduler.setDailyEnabled(context, checked)
-                                if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    !DailyReminderScheduler.hasNotificationPermission(context)
-                                ) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            }
-                        )
-                    }
-                    if (dailyReminderEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Preferred Reminder Time", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(9 to "9:30 AM", 13 to "1:30 PM", 19 to "7:30 PM").forEach { (hr, label) ->
-                                    FilterChip(
-                                        selected = reminderHour == hr,
-                                        onClick = {
-                                            reminderHour = hr
-                                            DailyReminderScheduler.setReminderTime(context, hr, 30)
-                                        },
-                                        label = { Text(label, fontSize = 11.sp) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        Button(
-                            onClick = {
-                                openNotificationSettings(context)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Enable Permission in Settings", fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                val posted = DailyReminderScheduler.postNextDailyNotification(context)
-                                Toast.makeText(
-                                    context,
-                                    if (posted) "Sample notification sent! Check status bar." else "Allow notification permission first.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Send Test Notification Now", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showNotificationDialog = false }) { Text("Done", fontWeight = FontWeight.Bold) }
             }
         )
     }
@@ -889,27 +755,14 @@ private fun shareApp(context: Context) {
     val packageName = context.packageName
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "OmniTools Studio - 40+ All-in-One Tools")
+        putExtra(Intent.EXTRA_SUBJECT, "OmniTools Studio - ${ToolRegistry.allTools.size}+ All-in-One Tools")
         putExtra(
             Intent.EXTRA_TEXT,
-            "Check out OmniTools Studio! 40+ powerful tools for Wedding Cards, Thumbnails, GST Invoices, Photo/PDF editing & more:\nhttps://play.google.com/store/apps/details?id=$packageName"
+            "Check out OmniTools Studio! ${ToolRegistry.allTools.size}+ powerful tools for Resumes, Wedding Cards, Thumbnails, GST Invoices, Photo/PDF editing & more:\nhttps://play.google.com/store/apps/details?id=$packageName"
         )
     }
     try {
         context.startActivity(Intent.createChooser(shareIntent, "Share OmniTools via"))
     } catch (_: Exception) {
     }
-}
-
-private fun openNotificationSettings(context: Context) {
-    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        }
-    } else {
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.fromParts("package", context.packageName, null)
-        }
-    }
-    runCatching { context.startActivity(intent) }
 }

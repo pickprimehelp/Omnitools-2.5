@@ -123,30 +123,11 @@ object DailyReminderScheduler {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun isDailyEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_DAILY_ENABLED, true)
-
-    fun setDailyEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_DAILY_ENABLED, enabled).apply()
-        if (enabled) {
-            scheduleDaily(context, forceReplace = true)
-        } else {
-            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
-        }
-    }
+    fun isDailyEnabled(context: Context): Boolean = true
 
     fun getReminderTime(context: Context): Pair<Int, Int> {
         val p = prefs(context)
         return p.getInt(KEY_REMINDER_HOUR, 9) to p.getInt(KEY_REMINDER_MINUTE, 30)
-    }
-
-    fun setReminderTime(context: Context, hour: Int, minute: Int) {
-        prefs(context).edit()
-            .putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23))
-            .putInt(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59))
-            .putBoolean(KEY_DAILY_ENABLED, true)
-            .apply()
-        scheduleDaily(context, forceReplace = true)
     }
 
     fun wasPermissionAsked(context: Context): Boolean =
@@ -183,10 +164,6 @@ object DailyReminderScheduler {
 
     fun scheduleDaily(context: Context, forceReplace: Boolean = false) {
         ensureChannel(context)
-        if (!isDailyEnabled(context)) {
-            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
-            return
-        }
         val (hour, minute) = getReminderTime(context)
         val initialDelayMs = computeInitialDelayMillis(hour, minute)
         val request = PeriodicWorkRequestBuilder<DailyReminderWorker>(24, TimeUnit.HOURS)
