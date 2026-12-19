@@ -74,6 +74,16 @@ import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Web
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.ui.graphics.Color
@@ -663,6 +673,29 @@ object ToolRegistry {
         ToolItem("world_meeting", "Global Meeting Time Planner", "Compare India IST meeting hours across US, UK, UAE, Singapore & Tokyo", ToolCategory.DAILY, Icons.Default.Language, Color(0xFF2563EB)),
         ToolItem("aspect_ratio_calc", "Aspect Ratio & PPI Checker", "Calculate simplified screen ratios (16:9, 21:9) and display pixel density PPI", ToolCategory.DAILY, Icons.Default.AspectRatio, Color(0xFF0891B2)),
         ToolItem("random_number_gen", "Random Number & Winner Picker", "Generate random numbers or unique lottery picks within any min/max range", ToolCategory.DAILY, Icons.Default.Casino, Color(0xFFD97706)),
-        ToolItem("goal_countdown", "Goal & Exam Countdown", "Track remaining days, weeks & hours until your exam or target launch date", ToolCategory.DAILY, Icons.Default.CalendarMonth, Color(0xFF10B981))
+        ToolItem("goal_countdown", "Goal & Exam Countdown", "Track remaining days, weeks & hours until your exam or target launch date", ToolCategory.DAILY, Icons.Default.CalendarMonth, Color(0xFF10B981)),
+
+        // --- Art Designer Studio (4) ---
+        ToolItem("pro_sketch_studio", "Pro Art & Sketch Studio", "Draw with Pen, Neon Glow, Highlighter, Undo/Redo, Symmetry & HD PNG export", ToolCategory.ART_STUDIO, Icons.Default.Palette, Color(0xFFEC4899), isFeatured = true, isPopular = true),
+        ToolItem("mandala_art_maker", "Mandala Symmetry Art", "Create glowing 6x–16x radial mandalas on obsidian or cream canvas with HD export", ToolCategory.ART_STUDIO, Icons.Default.AutoAwesome, Color(0xFF8B5CF6), isFeatured = true, isPopular = true),
+        ToolItem("pixel_art_maker", "Pixel Art & Sprite Studio", "8×8 to 16×16 pixel grid designer with Fill Bucket, Mirror X & crisp PNG export", ToolCategory.ART_STUDIO, Icons.Default.GridView, Color(0xFF06B6D4), isPopular = true),
+        ToolItem("css_gradient_studio", "Gradient & Wallpaper Studio", "Design Linear/Radial/Conic HD phone wallpapers and copy ready CSS code", ToolCategory.ART_STUDIO, Icons.Default.Style, Color(0xFFF59E0B), isFeatured = true),
+
+        // --- HTML & Web Builder Lab (4) ---
+        ToolItem("html_web_studio", "HTML to Web Live Studio", "Write HTML, CSS & JS with live sandboxed WebView preview & export .html / PDF", ToolCategory.WEB_DEV, Icons.Default.Web, Color(0xFF0EA5E9), isFeatured = true, isPopular = true),
+        ToolItem("portfolio_web_builder", "Portfolio & Link-Bio Builder", "No-code mini website builder with themes, buttons & instant index.html export", ToolCategory.WEB_DEV, Icons.Default.Language, Color(0xFF6366F1), isFeatured = true, isPopular = true),
+        ToolItem("html_table_gen", "HTML Table Generator", "Convert CSV rows into clean styled responsive HTML tables with instant preview", ToolCategory.WEB_DEV, Icons.Default.TableChart, Color(0xFF10B981)),
+        ToolItem("svg_icon_playground", "SVG Icon & Vector Lab", "Edit live SVG logos & icons in real time and share clean .svg vector files", ToolCategory.WEB_DEV, Icons.Default.Code, Color(0xFFF43F5E)),
+
+        // --- Mind Games, Brain Trainers & Quiz Creator (9) ---
+        ToolItem("sliding_puzzle_2048", "2048 Brain Merge Puzzle", "Classic swipe 2048 strategy game with Undo, animations & persistent high score", ToolCategory.MIND_GAMES, Icons.Default.SportsEsports, Color(0xFFF59E0B), isFeatured = true, isPopular = true),
+        ToolItem("memory_match_game", "Memory Card Match", "Train visual memory with 4×3 & 4×4 flip decks, timer & best moves record", ToolCategory.MIND_GAMES, Icons.Default.Extension, Color(0xFF10B981), isPopular = true),
+        ToolItem("math_blitz_game", "Speed Math Brain Blitz", "45-second mental math sprint with x2/x3/x5 streak multipliers & best score", ToolCategory.MIND_GAMES, Icons.Default.Calculate, Color(0xFF3B82F6), isFeatured = true, isPopular = true),
+        ToolItem("stroop_focus_game", "Color Focus Reflex Game", "Viral Stroop brain challenge — tap the ink color fast before time expires", ToolCategory.MIND_GAMES, Icons.Default.Psychology, Color(0xFFEC4899), isPopular = true),
+        ToolItem("word_scramble_game", "Word Scramble IQ Game", "Unscramble tricky words with hints, streaks & personal best tracking", ToolCategory.MIND_GAMES, Icons.Default.TextFields, Color(0xFF8B5CF6)),
+        ToolItem("tic_tac_toe_ai", "Tic-Tac-Toe vs Smart AI", "Challenge an unbeatable Minimax AI or play 2-Player pass-and-play mode", ToolCategory.MIND_GAMES, Icons.Default.GridView, Color(0xFF06B6D4), isPopular = true),
+        ToolItem("reaction_speed_test", "Reaction Speed Tester", "Measure your millisecond reflex speed against the green signal with best record", ToolCategory.MIND_GAMES, Icons.Default.Speed, Color(0xFFEF4444)),
+        ToolItem("quiz_game_creator", "Custom Quiz Game Creator", "Build & play your own quizzes or export them as playable .HTML web games", ToolCategory.MIND_GAMES, Icons.Default.Quiz, Color(0xFF4F46E5), isFeatured = true, isPopular = true),
+        ToolItem("flashcard_study_maker", "Smart Flashcard Study Deck", "Create persistent flip flashcards, track mastery progress & study daily", ToolCategory.MIND_GAMES, Icons.Default.School, Color(0xFF0D9488))
     )
 }

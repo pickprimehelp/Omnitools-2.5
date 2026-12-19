@@ -114,8 +114,33 @@ object DailyReminderScheduler {
             toolId = "passport_photo"
         ),
         DailySpotlight(
-            title = "105+ Pro Tools Ready for You",
-            body = "Tap to open OmniTools Studio — Resume, Cards, PDF, Image & Finance tools.",
+            title = "Daily Brain Challenge: 2048!",
+            body = "Can you beat your personal best today? Swipe & merge tiles to reach 2048.",
+            toolId = "sliding_puzzle_2048"
+        ),
+        DailySpotlight(
+            title = "Draw a Glowing Mandala Today",
+            body = "Relax with 12x radial symmetry Neon brushes & save HD art to your gallery.",
+            toolId = "mandala_art_maker"
+        ),
+        DailySpotlight(
+            title = "Build a Live HTML Website",
+            body = "Code HTML/CSS/JS with instant WebView preview & export real .html files.",
+            toolId = "html_web_studio"
+        ),
+        DailySpotlight(
+            title = "Create & Share Your Own Quiz Game",
+            body = "Design a custom quiz and export it as a playable web game for friends!",
+            toolId = "quiz_game_creator"
+        ),
+        DailySpotlight(
+            title = "45-Sec Speed Math Brain Blitz",
+            body = "Keep your streak alive! Hit x5 multipliers and set a new high score today.",
+            toolId = "math_blitz_game"
+        ),
+        DailySpotlight(
+            title = "125+ Pro Studios & Mind Games Ready",
+            body = "Tap to keep your daily streak alive — Art, Web Lab, Resume, PDF & Games.",
             toolId = ""
         )
     )

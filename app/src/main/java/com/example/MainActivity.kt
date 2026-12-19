@@ -27,6 +27,21 @@ import com.example.ads.TopBannerAd
 import com.example.notifications.DailyReminderScheduler
 import com.example.ui.screens.HomeScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.tools.art.GradientWallpaperStudioScreen
+import com.example.ui.tools.art.PixelArtStudioScreen
+import com.example.ui.tools.art.VectorArtAndBrushStudioScreen
+import com.example.ui.tools.games.FlashcardDeckScreen
+import com.example.ui.tools.games.Game2048Screen
+import com.example.ui.tools.games.MathBlitzGameScreen
+import com.example.ui.tools.games.MemoryMatchGameScreen
+import com.example.ui.tools.games.QuizGameCreatorScreen
+import com.example.ui.tools.games.StroopFocusGameScreen
+import com.example.ui.tools.games.TicTacToeAndReactionScreen
+import com.example.ui.tools.games.WordScrambleGameScreen
+import com.example.ui.tools.web.HtmlTableAndSvgStudioScreen
+import com.example.ui.tools.web.HtmlToWebStudioScreen
+import com.example.ui.tools.web.PortfolioWebBuilderScreen
+import com.example.util.UsageTracker
 import com.example.ui.tools.business.EmiCalculatorScreen
 import com.example.ui.tools.business.GstCalculatorScreen
 import com.example.ui.tools.business.InvoiceBillMakerScreen
@@ -87,6 +102,7 @@ class MainActivity : ComponentActivity() {
         val initialDark = prefs.getBoolean("is_dark_theme", false)
         AdManager.initialize(applicationContext)
         DailyReminderScheduler.scheduleDaily(applicationContext, forceReplace = false)
+        UsageTracker.recordDailyOpen(applicationContext)
         pendingToolId = extractToolId(intent)
 
         setContent {
@@ -141,6 +157,11 @@ fun OmniToolsApp(
             onConsumeNotificationTool()
         }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val openTool: (String) -> Unit = { toolId ->
+        UsageTracker.recordToolOpen(context, toolId)
+        activeToolId = toolId
+    }
     val goBack: () -> Unit = { activeToolId = null }
 
     Scaffold(
@@ -157,8 +178,31 @@ fun OmniToolsApp(
                 null -> HomeScreen(
                     isDarkTheme = isDarkTheme,
                     onToggleTheme = onToggleTheme,
-                    onSelectTool = { toolId -> activeToolId = toolId }
+                    onSelectTool = openTool
                 )
+
+                // Art Designer Studio
+                "pro_sketch_studio" -> VectorArtAndBrushStudioScreen(isMandalaMode = false, onBack = goBack)
+                "mandala_art_maker" -> VectorArtAndBrushStudioScreen(isMandalaMode = true, onBack = goBack)
+                "pixel_art_maker" -> PixelArtStudioScreen(onBack = goBack)
+                "css_gradient_studio" -> GradientWallpaperStudioScreen(onBack = goBack)
+
+                // HTML & Web Lab
+                "html_web_studio" -> HtmlToWebStudioScreen(onBack = goBack)
+                "portfolio_web_builder" -> PortfolioWebBuilderScreen(onBack = goBack)
+                "html_table_gen" -> HtmlTableAndSvgStudioScreen(isSvgMode = false, onBack = goBack)
+                "svg_icon_playground" -> HtmlTableAndSvgStudioScreen(isSvgMode = true, onBack = goBack)
+
+                // Mind Games & Quiz Creator
+                "sliding_puzzle_2048" -> Game2048Screen(onBack = goBack)
+                "memory_match_game" -> MemoryMatchGameScreen(onBack = goBack)
+                "math_blitz_game" -> MathBlitzGameScreen(onBack = goBack)
+                "stroop_focus_game" -> StroopFocusGameScreen(onBack = goBack)
+                "word_scramble_game" -> WordScrambleGameScreen(onBack = goBack)
+                "tic_tac_toe_ai" -> TicTacToeAndReactionScreen(isReactionMode = false, onBack = goBack)
+                "reaction_speed_test" -> TicTacToeAndReactionScreen(isReactionMode = true, onBack = goBack)
+                "quiz_game_creator" -> QuizGameCreatorScreen(onBack = goBack)
+                "flashcard_study_maker" -> FlashcardDeckScreen(onBack = goBack)
 
                 // Design & Cards
                 "resume_maker" -> ResumeMakerScreen(isBiodataMode = false, onBack = goBack)
@@ -284,7 +328,7 @@ fun OmniToolsApp(
                 else -> HomeScreen(
                     isDarkTheme = isDarkTheme,
                     onToggleTheme = onToggleTheme,
-                    onSelectTool = { toolId -> activeToolId = toolId }
+                    onSelectTool = openTool
                 )
             }
         }
