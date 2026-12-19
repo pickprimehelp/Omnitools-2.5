@@ -27,11 +27,49 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Check Firebase config
+        run: |
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::error::app/google-services.json is missing in the GitHub repository. Push/upload app/google-services.json inside the app/ folder."
+            exit 1
+          fi
+
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build-debug.log || {
+            STATUS=$?
+            ERROR_LINE=$(grep -E "FAILURE:|What went wrong:|> Task .* FAILED|^e: " build-debug.log | head -n 8 | tr '\n' ' ' | cut -c1-1200)
+            if [ -n "$ERROR_LINE" ]; then
+              echo "::error title=Build Debug APK failed::$ERROR_LINE"
+            else
+              TAIL_LINE=$(tail -n 15 build-debug.log | tr '\n' ' ' | cut -c1-1200)
+              echo "::error title=Build Debug APK failed::$TAIL_LINE"
+            fi
+            exit $STATUS
+          }
+
+      - name: Upload Debug Build Log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-debug-log
+          path: build-debug.log
+          if-no-files-found: ignore
 
       - name: Build Release AAB
-        run: ./gradlew bundleRelease
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew bundleRelease --no-daemon --stacktrace 2>&1 | tee build-release.log || {
+            STATUS=$?
+            ERROR_LINE=$(grep -E "FAILURE:|What went wrong:|> Task .* FAILED|^e: " build-release.log | head -n 8 | tr '\n' ' ' | cut -c1-1200)
+            if [ -n "$ERROR_LINE" ]; then
+              echo "::error title=Build Release AAB failed::$ERROR_LINE"
+            fi
+            exit $STATUS
+          }
 
       - name: Sign Release AAB and Export PEM Certificate
         env:
