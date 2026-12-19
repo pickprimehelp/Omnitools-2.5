@@ -28,9 +28,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Check Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Created app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          fi
           if [ ! -f "app/google-services.json" ]; then
-            echo "::error::app/google-services.json is missing in the GitHub repository. Push/upload app/google-services.json inside the app/ folder."
+            echo "::error::Missing app/google-services.json in GitHub. Open your GitHub repo -> app/ folder -> Add file -> Create new file -> name it google-services.json and paste your Firebase JSON (or add it as Repository Secret GOOGLE_SERVICES_JSON)."
             exit 1
           fi
 
