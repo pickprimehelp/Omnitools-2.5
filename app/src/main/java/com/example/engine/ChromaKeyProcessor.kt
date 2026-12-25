@@ -22,17 +22,22 @@ object ChromaKeyProcessor {
         0xFFFFFFFF.toInt() to "White"
     )
 
+    private var reusablePixels: IntArray? = null
+    private var reusableOut: Bitmap? = null
+
     /**
      * Studio-grade YCbCr chroma key removal with feathered alpha and spill suppression.
-     * Works consistently on green screens, blue screens, and custom background colors.
+     * Reuses pixel/bitmap buffers to keep export and preview fast with zero GC churn.
      */
-    fun applyChromaKey(src: Bitmap, settings: ChromaKeySettings): Bitmap {
+    fun applyChromaKey(src: Bitmap, settings: ChromaKeySettings, useReusableBuffer: Boolean = false): Bitmap {
         if (!settings.enabled) return src
 
         val w = src.width
         val h = src.height
         val count = w * h
-        val pixels = IntArray(count)
+        val pixels = if (useReusableBuffer) {
+            reusablePixels?.takeIf { it.size == count } ?: IntArray(count).also { reusablePixels = it }
+        } else IntArray(count)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
 
         val keyR = Color.red(settings.keyColorHex)
@@ -43,15 +48,17 @@ object ChromaKeyProcessor {
         val keyCb = 128f - 0.168736f * keyR - 0.331264f * keyG + 0.5f * keyB
         val keyCr = 128f + 0.5f * keyR - 0.418688f * keyG - 0.081312f * keyB
 
-        // Detect near-achromatic key colors (black/white) so luma is weighted properly
         val keySat = (max(keyR, max(keyG, keyB)) - min(keyR, min(keyG, keyB))) / 255f
         val useLuma = keySat < 0.2f
 
         val sim = settings.similarity.coerceIn(0.04f, 0.95f) * (if (useLuma) 130f else 95f)
-        val smooth = settings.smoothness.coerceIn(0.01f, 0.6f) * 85f
+        val smooth = (settings.smoothness.coerceIn(0.01f, 0.6f) * 85f).coerceAtLeast(1f)
+        val invSmooth = 1f / smooth
         val spill = settings.spillSuppression.coerceIn(0f, 1f)
         val greenDominant = keyG >= keyR && keyG >= keyB && !useLuma
         val blueDominant = keyB >= keyR && keyB >= keyG && !useLuma
+        val yWeight = if (useLuma) 0.85f else 0.16f
+        val showMask = settings.showMask
 
         for (i in 0 until count) {
             val px = pixels[i]
@@ -68,20 +75,14 @@ object ChromaKeyProcessor {
 
             val dCb = cb - keyCb
             val dCr = cr - keyCr
-            val dist = if (useLuma) {
-                val dY = abs(y - keyY) * 0.85f
-                sqrt(dCb * dCb + dCr * dCr + dY * dY)
-            } else {
-                val dY = abs(y - keyY) * 0.16f
-                sqrt(dCb * dCb + dCr * dCr + dY * dY)
-            }
+            val dY = abs(y - keyY) * yWeight
+            val dist = sqrt(dCb * dCb + dCr * dCr + dY * dY)
 
-            val edge = ((dist - sim) / smooth.coerceAtLeast(1f)).coerceIn(0f, 1f)
-            // Smoothstep for cleaner hair/shoulder edges
+            val edge = ((dist - sim) * invSmooth).coerceIn(0f, 1f)
             val mask = edge * edge * (3f - 2f * edge)
             val newA = (a * mask).toInt().coerceIn(0, 255)
 
-            if (newA > 0 && spill > 0f && mask < 0.99f) {
+            if (newA > 0 && spill > 0f && mask < 0.99f && !showMask) {
                 val strength = spill * (1f - mask * 0.7f)
                 if (greenDominant) {
                     val maxRB = max(r, b)
@@ -96,14 +97,19 @@ object ChromaKeyProcessor {
                 }
             }
 
-            if (settings.showMask) {
-                pixels[i] = (0xFF shl 24) or (newA shl 16) or (newA shl 8) or newA
+            pixels[i] = if (showMask) {
+                (0xFF shl 24) or (newA shl 16) or (newA shl 8) or newA
             } else {
-                pixels[i] = (newA shl 24) or (r shl 16) or (g shl 8) or b
+                (newA shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
 
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = if (useReusableBuffer) {
+            reusableOut?.takeIf { !it.isRecycled && it.width == w && it.height == h }
+                ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { reusableOut = it }
+        } else {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }
         out.setPixels(pixels, 0, w, 0, 0, w, h)
         return out
     }

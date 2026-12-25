@@ -47,8 +47,10 @@ object AudioMixerEngine {
         val segments = collectSegments(project)
         if (segments.isEmpty() || totalDurationMs <= 0L) return@withContext false
 
-        // Cap safety buffer for very long timelines (max ~4 minutes mixed in RAM)
-        val totalFrames = ((totalDurationMs.coerceAtMost(240_000L) * SAMPLE_RATE) / 1000L).toInt()
+        // Only allocate up to the actual end of active audio segments (capped at 4 min)
+        val activeEndMs = segments.maxOfOrNull { it.startMs + it.durationMs }?.coerceAtMost(totalDurationMs) ?: 0L
+        if (activeEndMs <= 100L) return@withContext false
+        val totalFrames = ((activeEndMs.coerceAtMost(240_000L) * SAMPLE_RATE) / 1000L).toInt()
         val totalSamples = totalFrames * CHANNELS
         if (totalSamples <= 0) return@withContext false
 
@@ -174,6 +176,10 @@ object AudioMixerEngine {
             val timeoutUs = 10_000L
             var decodedAny = false
 
+            var pcmScratch = ShortArray(4096)
+            val isSameRate = srcRate == SAMPLE_RATE
+            val invScale = 1f / 32768f
+
             while (!sawOutputEOS && outFramesWritten < targetMaxFrames && (targetStartFrame + outFramesWritten) < totalFrames) {
                 if (!sawInputEOS) {
                     val inIdx = codec.dequeueInputBuffer(timeoutUs)
@@ -200,34 +206,58 @@ object AudioMixerEngine {
                         outBuf.position(info.offset)
                         outBuf.limit(info.offset + info.size)
                         val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                        val srcFrames = shortBuf.remaining() / srcCh
+                        val srcShorts = shortBuf.remaining()
+                        val srcFrames = srcShorts / srcCh
                         if (srcFrames > 0) {
                             decodedAny = true
-                            val pcmSrc = ShortArray(srcFrames * srcCh)
-                            shortBuf.get(pcmSrc)
+                            if (pcmScratch.size < srcShorts) pcmScratch = ShortArray(srcShorts)
+                            shortBuf.get(pcmScratch, 0, srcShorts)
 
-                            var pos = srcFrameCursor
-                            while (pos < srcFrames && outFramesWritten < targetMaxFrames && (targetStartFrame + outFramesWritten) < totalFrames) {
-                                val fi = pos.toInt().coerceIn(0, srcFrames - 1)
-                                val left = pcmSrc[fi * srcCh] / 32768f
-                                val right = if (srcCh >= 2) pcmSrc[fi * srcCh + 1] / 32768f else left
-
-                                val env = when {
-                                    fadeInFrames > 0 && outFramesWritten < fadeInFrames ->
-                                        outFramesWritten.toFloat() / fadeInFrames
-                                    fadeOutFrames > 0 && outFramesWritten > targetMaxFrames - fadeOutFrames ->
-                                        ((targetMaxFrames - outFramesWritten).toFloat() / fadeOutFrames).coerceIn(0f, 1f)
-                                    else -> 1f
+                            if (isSameRate) {
+                                val framesToCopy = min(
+                                    srcFrames,
+                                    min(targetMaxFrames - outFramesWritten, totalFrames - (targetStartFrame + outFramesWritten))
+                                )
+                                for (fi in 0 until framesToCopy) {
+                                    val left = pcmScratch[fi * srcCh] * invScale
+                                    val right = if (srcCh >= 2) pcmScratch[fi * srcCh + 1] * invScale else left
+                                    val env = when {
+                                        fadeInFrames > 0 && outFramesWritten < fadeInFrames ->
+                                            outFramesWritten.toFloat() / fadeInFrames
+                                        fadeOutFrames > 0 && outFramesWritten > targetMaxFrames - fadeOutFrames ->
+                                            ((targetMaxFrames - outFramesWritten).toFloat() / fadeOutFrames).coerceIn(0f, 1f)
+                                        else -> 1f
+                                    }
+                                    val g = seg.volume * env
+                                    val dstIdx = (targetStartFrame + outFramesWritten) * CHANNELS
+                                    mixBuffer[dstIdx] += left * g
+                                    mixBuffer[dstIdx + 1] += right * g
+                                    outFramesWritten++
                                 }
-                                val g = seg.volume * env
-                                val dstIdx = (targetStartFrame + outFramesWritten) * CHANNELS
-                                mixBuffer[dstIdx] += left * g
-                                mixBuffer[dstIdx + 1] += right * g
+                            } else {
+                                var pos = srcFrameCursor
+                                while (pos < srcFrames && outFramesWritten < targetMaxFrames && (targetStartFrame + outFramesWritten) < totalFrames) {
+                                    val fi = pos.toInt().coerceIn(0, srcFrames - 1)
+                                    val left = pcmScratch[fi * srcCh] * invScale
+                                    val right = if (srcCh >= 2) pcmScratch[fi * srcCh + 1] * invScale else left
 
-                                outFramesWritten++
-                                pos += resampleRatio
+                                    val env = when {
+                                        fadeInFrames > 0 && outFramesWritten < fadeInFrames ->
+                                            outFramesWritten.toFloat() / fadeInFrames
+                                        fadeOutFrames > 0 && outFramesWritten > targetMaxFrames - fadeOutFrames ->
+                                            ((targetMaxFrames - outFramesWritten).toFloat() / fadeOutFrames).coerceIn(0f, 1f)
+                                        else -> 1f
+                                    }
+                                    val g = seg.volume * env
+                                    val dstIdx = (targetStartFrame + outFramesWritten) * CHANNELS
+                                    mixBuffer[dstIdx] += left * g
+                                    mixBuffer[dstIdx + 1] += right * g
+
+                                    outFramesWritten++
+                                    pos += resampleRatio
+                                }
+                                srcFrameCursor = pos - srcFrames
                             }
-                            srcFrameCursor = pos - srcFrames
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false)

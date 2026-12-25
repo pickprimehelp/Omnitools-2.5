@@ -190,6 +190,8 @@ fun ExportScreen(
                         ExportingCard(
                             progress = exportState.progress,
                             stage = exportState.stage,
+                            etaSeconds = exportState.etaSeconds,
+                            elapsedSeconds = exportState.elapsedSeconds,
                             onCancel = viewModel::cancelExport
                         )
                     }
@@ -271,17 +273,22 @@ fun ExportScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 listOf(30, 60).forEach { fps ->
                                     val selected = settings.fps == fps
-                                    Box(
+                                    Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(if (selected) ChromaTeal.copy(alpha = 0.2f) else StudioCard)
                                             .border(if (selected) 2.dp else 1.dp, if (selected) ChromaTeal else StudioBorder, RoundedCornerShape(12.dp))
                                             .clickable { viewModel.updateExportSettings { it.copy(fps = fps) } }
-                                            .padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
+                                            .padding(vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text("$fps fps", color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (fps == 30) "Fast • Recommended" else "Smooth Motion",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = if (fps == 30) ChromaTeal else StudioTextSecondary
+                                        )
                                     }
                                 }
                             }
@@ -428,6 +435,8 @@ fun ExportScreen(
 private fun ExportingCard(
     progress: Float,
     stage: String,
+    etaSeconds: Int,
+    elapsedSeconds: Int,
     onCancel: () -> Unit
 ) {
     Column(
@@ -452,6 +461,21 @@ private fun ExportingCard(
             modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
         )
         Text(stage, style = MaterialTheme.typography.bodyMedium, color = StudioTextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Text(
+                text = "Elapsed: ${elapsedSeconds}s",
+                style = MaterialTheme.typography.labelMedium,
+                color = StudioTextSecondary
+            )
+            Text(
+                text = if (etaSeconds > 0) "Remaining: ~${etaSeconds}s" else "Calculating ETA…",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ChromaTeal
+            )
+        }
         OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))

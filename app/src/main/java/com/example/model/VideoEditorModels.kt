@@ -184,6 +184,40 @@ data class AudioTrack(
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
 }
 
+enum class EffectType(val label: String) {
+    BLUR("Mosaic Blur"),
+    PIXELATE("Pixelate"),
+    VIGNETTE("Vignette"),
+    WARM_GLOW("Warm Glow")
+}
+
+data class EffectLayer(
+    val id: String = UUID.randomUUID().toString(),
+    val type: EffectType = EffectType.BLUR,
+    val startMs: Long = 0L,
+    val endMs: Long = 4000L,
+    val intensity: Float = 0.6f,    // 0.1..1.0
+    val x: Float = 0.5f,            // 0..1 normalized center
+    val y: Float = 0.5f,            // 0..1 normalized center
+    val widthFrac: Float = 0.55f,   // 0.15..1.0
+    val heightFrac: Float = 0.35f   // 0.15..1.0
+) {
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
+}
+
+data class DrawPoint(val x: Float, val y: Float)
+
+data class HandwritingStroke(
+    val id: String = UUID.randomUUID().toString(),
+    val colorHex: Int = 0xFFFF403A.toInt(),
+    val brushWidth: Float = 10f,    // relative brush size 4..36
+    val points: List<DrawPoint> = emptyList(),
+    val startMs: Long = 0L,
+    val endMs: Long = 4000L
+) {
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
+}
+
 data class VideoProject(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "Untitled Project",
@@ -192,6 +226,8 @@ data class VideoProject(
     val updatedAt: Long = System.currentTimeMillis(),
     val mainClips: List<VideoClip> = emptyList(),
     val overlays: List<OverlayLayer> = emptyList(),
+    val effects: List<EffectLayer> = emptyList(),
+    val handwriting: List<HandwritingStroke> = emptyList(),
     val textLayers: List<TextLayer> = emptyList(),
     val stickers: List<StickerLayer> = emptyList(),
     val audioTracks: List<AudioTrack> = emptyList(),
@@ -204,6 +240,8 @@ data class VideoProject(
         get() = maxOf(
             mainDurationMs,
             overlays.maxOfOrNull { it.endMs } ?: 0L,
+            effects.maxOfOrNull { it.endMs } ?: 0L,
+            handwriting.maxOfOrNull { it.endMs } ?: 0L,
             textLayers.maxOfOrNull { it.endMs } ?: 0L,
             stickers.maxOfOrNull { it.endMs } ?: 0L,
             audioTracks.maxOfOrNull { it.endMs } ?: 0L
@@ -219,7 +257,12 @@ data class ExportSettings(
 
 sealed class ExportState {
     data object Idle : ExportState()
-    data class Exporting(val progress: Float, val stage: String) : ExportState()
+    data class Exporting(
+        val progress: Float,
+        val stage: String,
+        val etaSeconds: Int = -1,
+        val elapsedSeconds: Int = 0
+    ) : ExportState()
     data class Success(
         val outputUriString: String,
         val fileName: String,
@@ -234,6 +277,8 @@ sealed class SelectedTrackItem {
     data object None : SelectedTrackItem()
     data class MainClip(val id: String) : SelectedTrackItem()
     data class Overlay(val id: String) : SelectedTrackItem()
+    data class Effect(val id: String) : SelectedTrackItem()
+    data class Drawing(val id: String) : SelectedTrackItem()
     data class Text(val id: String) : SelectedTrackItem()
     data class Sticker(val id: String) : SelectedTrackItem()
     data class Audio(val id: String) : SelectedTrackItem()
@@ -251,7 +296,9 @@ enum class EditorPanel {
     TEXT_EDIT,
     STICKER_PICK,
     VOICEOVER,
-    OVERLAY_PROPS
+    OVERLAY_PROPS,
+    EFFECT_EDIT,
+    HANDWRITING
 }
 
 fun formatTimecode(ms: Long): String {

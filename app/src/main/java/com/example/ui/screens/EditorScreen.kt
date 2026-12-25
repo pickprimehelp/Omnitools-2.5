@@ -73,7 +73,9 @@ import com.example.model.EditorPanel
 import com.example.model.SelectedTrackItem
 import com.example.model.formatShortDuration
 import com.example.ui.components.ChromaKeyPanel
+import com.example.ui.components.EffectEditPanel
 import com.example.ui.components.FilterAndAdjustPanel
+import com.example.ui.components.HandwritingPanel
 import com.example.ui.components.KineMediaWheel
 import com.example.ui.components.KinePropertiesGrid
 import com.example.ui.components.MultiTrackTimeline
@@ -187,12 +189,16 @@ fun EditorScreen(
     val selectedOverlay = (state.selectedItem as? SelectedTrackItem.Overlay)?.let { sel ->
         project.overlays.find { it.id == sel.id }
     } ?: project.overlays.firstOrNull()
+    val selectedEffect = (state.selectedItem as? SelectedTrackItem.Effect)?.let { sel ->
+        project.effects.find { it.id == sel.id }
+    } ?: project.effects.firstOrNull()
     val selectedText = (state.selectedItem as? SelectedTrackItem.Text)?.let { sel ->
         project.textLayers.find { it.id == sel.id }
     }
     val selectedAudio = (state.selectedItem as? SelectedTrackItem.Audio)?.let { sel ->
         project.audioTracks.find { it.id == sel.id }
     }
+    val isDrawingMode = state.activePanel == EditorPanel.HANDWRITING
 
     val hasSelection = state.selectedItem !is SelectedTrackItem.None
 
@@ -238,9 +244,16 @@ fun EditorScreen(
                         previewBitmap = state.previewBitmap,
                         selectedItem = state.selectedItem,
                         isImporting = state.isImportingMedia,
+                        isDrawingMode = isDrawingMode,
+                        drawingColorHex = state.drawingColorHex,
+                        drawingBrushWidth = state.drawingBrushWidth,
+                        activeStrokePoints = state.activeStrokePoints,
                         onAddMedia = openMainPicker,
                         onDragLayer = viewModel::moveSelectedLayerOnCanvas,
                         onTransformLayer = viewModel::scaleSelectedLayerOnCanvas,
+                        onDrawStart = viewModel::startHandwritingStroke,
+                        onDrawPoint = viewModel::appendHandwritingPoint,
+                        onDrawEnd = viewModel::finishHandwritingStroke,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -303,6 +316,7 @@ fun EditorScreen(
                                 onDuplicate = { viewModel.duplicateSelectedItem() },
                                 onDelete = { viewModel.deleteSelectedItem() },
                                 onChromaQuickOpen = openChromaQuick,
+                                onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp)
                             )
                         } else {
@@ -321,6 +335,8 @@ fun EditorScreen(
                                 },
                                 onLayerOverlayMedia = openOverlayPicker,
                                 onLayerChromaKey = openChromaQuick,
+                                onLayerEffect = { showLayerMenu = false; viewModel.addEffectLayer() },
+                                onLayerHandwriting = { showLayerMenu = false; viewModel.openHandwritingPanel() },
                                 onLayerText = { showLayerMenu = false; viewModel.addTextLayer() },
                                 onLayerSticker = { showLayerMenu = false; viewModel.setActivePanel(EditorPanel.STICKER_PICK) }
                             )
@@ -439,9 +455,16 @@ fun EditorScreen(
                         previewBitmap = state.previewBitmap,
                         selectedItem = state.selectedItem,
                         isImporting = state.isImportingMedia,
+                        isDrawingMode = isDrawingMode,
+                        drawingColorHex = state.drawingColorHex,
+                        drawingBrushWidth = state.drawingBrushWidth,
+                        activeStrokePoints = state.activeStrokePoints,
                         onAddMedia = openMainPicker,
                         onDragLayer = viewModel::moveSelectedLayerOnCanvas,
                         onTransformLayer = viewModel::scaleSelectedLayerOnCanvas,
+                        onDrawStart = viewModel::startHandwritingStroke,
+                        onDrawPoint = viewModel::appendHandwritingPoint,
+                        onDrawEnd = viewModel::finishHandwritingStroke,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -472,6 +495,7 @@ fun EditorScreen(
                             onDuplicate = { viewModel.duplicateSelectedItem() },
                             onDelete = { viewModel.deleteSelectedItem() },
                             onChromaQuickOpen = openChromaQuick,
+                            onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -560,6 +584,8 @@ fun EditorScreen(
                             },
                             onLayerOverlayMedia = openOverlayPicker,
                             onLayerChromaKey = openChromaQuick,
+                            onLayerEffect = { showLayerMenu = false; viewModel.addEffectLayer() },
+                            onLayerHandwriting = { showLayerMenu = false; viewModel.openHandwritingPanel() },
                             onLayerText = { showLayerMenu = false; viewModel.addTextLayer() },
                             onLayerSticker = { showLayerMenu = false; viewModel.setActivePanel(EditorPanel.STICKER_PICK) }
                         )
@@ -644,6 +670,20 @@ fun EditorScreen(
                                 viewModel.closePanel()
                             }
                         )
+                        EditorPanel.EFFECT_EDIT -> EffectEditPanel(
+                            effect = selectedEffect,
+                            onUpdateEffect = viewModel::updateSelectedEffect,
+                            onClose = viewModel::closePanel
+                        )
+                        EditorPanel.HANDWRITING -> HandwritingPanel(
+                            colorHex = state.drawingColorHex,
+                            brushWidth = state.drawingBrushWidth,
+                            strokeCount = project.handwriting.size,
+                            onBrushChange = { col, w -> viewModel.setHandwritingBrush(col, w) },
+                            onUndoStroke = viewModel::undoLastHandwritingStroke,
+                            onClearAll = viewModel::clearAllHandwriting,
+                            onClose = viewModel::closePanel
+                        )
                         EditorPanel.NONE -> Unit
                     }
                 }
@@ -665,6 +705,9 @@ fun EditorScreen(
                 onOpenTransitionForClip = { clipId ->
                     showLayerMenu = false
                     viewModel.selectItem(SelectedTrackItem.MainClip(clipId), EditorPanel.TRANSITION)
+                },
+                onTrimClip = { clipId, isStart, deltaMs ->
+                    viewModel.trimMainClipByHandle(clipId, isStart, deltaMs)
                 },
                 onAddMainMedia = openMainPicker,
                 modifier = Modifier

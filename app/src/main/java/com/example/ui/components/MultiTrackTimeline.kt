@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
@@ -47,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -56,6 +60,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioTrack
+import com.example.model.EffectLayer
+import com.example.model.HandwritingStroke
 import com.example.model.OverlayLayer
 import com.example.model.SelectedTrackItem
 import com.example.model.StickerLayer
@@ -101,6 +107,7 @@ fun MultiTrackTimeline(
     onSeek: (Long) -> Unit,
     onSelectItem: (SelectedTrackItem) -> Unit,
     onOpenTransitionForClip: (String) -> Unit,
+    onTrimClip: (clipId: String, isStartHandle: Boolean, deltaOutputMs: Long) -> Unit = { _, _, _ -> },
     onAddMainMedia: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -193,9 +200,11 @@ fun MultiTrackTimeline(
                         MainClipBlock(
                             clip = clip,
                             width = widthDp,
+                            pxPerSec = pxPerSec,
                             isSelected = isSelected,
                             frames = filmstrips[clip.id].orEmpty(),
-                            onClick = { onSelectItem(SelectedTrackItem.MainClip(clip.id)) }
+                            onClick = { onSelectItem(SelectedTrackItem.MainClip(clip.id)) },
+                            onTrim = { isStart, deltaMs -> onTrimClip(clip.id, isStart, deltaMs) }
                         )
                     }
 
@@ -230,6 +239,44 @@ fun MultiTrackTimeline(
                                 width = widthDp,
                                 isSelected = isSelected,
                                 onClick = { onSelectItem(SelectedTrackItem.Overlay(layer.id)) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                }
+
+                // 2b. FX Effect Track (Blue-Violet)
+                if (project.effects.isNotEmpty()) {
+                    TimelineLayerRow(height = 26.dp) {
+                        project.effects.forEach { fx ->
+                            val startX = pxPerSecDp * (fx.startMs / 1000f)
+                            val widthDp = (pxPerSecDp * (fx.durationMs / 1000f)).coerceAtLeast(52.dp)
+                            val isSelected = selectedItem is SelectedTrackItem.Effect && selectedItem.id == fx.id
+                            EffectTrackChip(
+                                effect = fx,
+                                startX = startX,
+                                width = widthDp,
+                                isSelected = isSelected,
+                                onClick = { onSelectItem(SelectedTrackItem.Effect(fx.id)) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                }
+
+                // 2c. Handwriting Draw Track (Coral-Orange)
+                if (project.handwriting.isNotEmpty()) {
+                    TimelineLayerRow(height = 24.dp) {
+                        project.handwriting.forEach { st ->
+                            val startX = pxPerSecDp * (st.startMs / 1000f)
+                            val widthDp = (pxPerSecDp * (st.durationMs / 1000f)).coerceAtLeast(48.dp)
+                            val isSelected = selectedItem is SelectedTrackItem.Drawing && selectedItem.id == st.id
+                            DrawingTrackChip(
+                                stroke = st,
+                                startX = startX,
+                                width = widthDp,
+                                isSelected = isSelected,
+                                onClick = { onSelectItem(SelectedTrackItem.Drawing(st.id)) }
                             )
                         }
                     }
@@ -363,9 +410,11 @@ private fun TimeRulerRow(totalSecs: Int, secWidth: Dp) {
 private fun MainClipBlock(
     clip: VideoClip,
     width: Dp,
+    pxPerSec: Float,
     isSelected: Boolean,
     frames: List<Bitmap>,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTrim: (isStartHandle: Boolean, deltaOutputMs: Long) -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -396,27 +445,45 @@ private fun MainClipBlock(
         }
         Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
 
-        // KineMaster thick Golden Yellow Left & Right Trim Grip Handles when selected!
+        // KineMaster interactive draggable Golden Yellow Left & Right Trim Grip Handles!
         if (isSelected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
-                    .width(9.dp)
-                    .background(KineYellow),
+                    .width(16.dp)
+                    .background(KineYellow)
+                    .pointerInput(clip.id, pxPerSec) {
+                        detectHorizontalDragGestures { change, dragAmount ->
+                            change.consume()
+                            if (pxPerSec > 0f) {
+                                val deltaMs = ((dragAmount / pxPerSec) * 1000f).toLong()
+                                if (deltaMs != 0L) onTrim(true, deltaMs)
+                            }
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Box(modifier = Modifier.width(2.dp).height(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)))
+                Box(modifier = Modifier.width(2.5.dp).height(18.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)))
             }
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .width(9.dp)
-                    .background(KineYellow),
+                    .width(16.dp)
+                    .background(KineYellow)
+                    .pointerInput(clip.id, pxPerSec) {
+                        detectHorizontalDragGestures { change, dragAmount ->
+                            change.consume()
+                            if (pxPerSec > 0f) {
+                                val deltaMs = ((dragAmount / pxPerSec) * 1000f).toLong()
+                                if (deltaMs != 0L) onTrim(false, deltaMs)
+                            }
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Box(modifier = Modifier.width(2.dp).height(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)))
+                Box(modifier = Modifier.width(2.5.dp).height(18.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)))
             }
         }
 
@@ -623,3 +690,76 @@ private fun AudioTrackChip(
         }
     }
 }
+
+@Composable
+private fun EffectTrackChip(
+    effect: EffectLayer,
+    startX: Dp,
+    width: Dp,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .offset(x = startX)
+            .width(width)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xFF5E35B1).copy(alpha = 0.85f))
+            .border(
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) KineYellow else Color(0xFFB388FF),
+                shape = RoundedCornerShape(4.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
+    ) {
+        Icon(Icons.Rounded.BlurOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "FX • ${effect.type.label}",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DrawingTrackChip(
+    stroke: HandwritingStroke,
+    startX: Dp,
+    width: Dp,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .offset(x = startX)
+            .width(width)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xFFE65100).copy(alpha = 0.82f))
+            .border(
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) KineYellow else Color(0xFFFFAB91),
+                shape = RoundedCornerShape(4.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
+    ) {
+        Icon(Icons.Rounded.Brush, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "Draw",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+

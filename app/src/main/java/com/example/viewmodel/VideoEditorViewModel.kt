@@ -16,9 +16,13 @@ import com.example.engine.VoiceoverRecorder
 import com.example.model.AspectRatioMode
 import com.example.model.AudioTrack
 import com.example.model.ChromaKeySettings
+import com.example.model.DrawPoint
 import com.example.model.EditorPanel
+import com.example.model.EffectLayer
+import com.example.model.EffectType
 import com.example.model.ExportSettings
 import com.example.model.ExportState
+import com.example.model.HandwritingStroke
 import com.example.model.MediaKind
 import com.example.model.OverlayLayer
 import com.example.model.SelectedTrackItem
@@ -65,6 +69,9 @@ data class StudioUiState(
     val isRecordingVoice: Boolean = false,
     val voiceAmplitude: Float = 0f,
     val voiceElapsedMs: Long = 0L,
+    val drawingColorHex: Int = 0xFFFF403A.toInt(),
+    val drawingBrushWidth: Float = 12f,
+    val activeStrokePoints: List<DrawPoint> = emptyList(),
     val statusMessage: String? = null
 )
 
@@ -319,6 +326,8 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 activePanel = openPanel ?: when (item) {
                     is SelectedTrackItem.None -> EditorPanel.NONE
                     is SelectedTrackItem.Overlay -> if (it.activePanel == EditorPanel.CHROMA_KEY) EditorPanel.CHROMA_KEY else EditorPanel.OVERLAY_PROPS
+                    is SelectedTrackItem.Effect -> EditorPanel.EFFECT_EDIT
+                    is SelectedTrackItem.Drawing -> EditorPanel.HANDWRITING
                     is SelectedTrackItem.Text -> EditorPanel.TEXT_EDIT
                     is SelectedTrackItem.Audio -> EditorPanel.VOLUME
                     else -> it.activePanel
@@ -538,12 +547,107 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    // ---------- FX Effect & Handwriting Actions ----------
+
+    fun addEffectLayer(type: EffectType = EffectType.BLUR) {
+        val startAt = _uiState.value.currentTimeMs
+        val layer = EffectLayer(
+            type = type,
+            startMs = startAt,
+            endMs = startAt + 4000L
+        )
+        updateProject { p -> p.copy(effects = p.effects + layer) }
+        _uiState.update {
+            it.copy(
+                selectedItem = SelectedTrackItem.Effect(layer.id),
+                activePanel = EditorPanel.EFFECT_EDIT
+            )
+        }
+        showToastStatus("${type.label} FX added — drag on preview to position")
+    }
+
+    fun updateSelectedEffect(transform: (EffectLayer) -> EffectLayer) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.Effect ?: return
+        updateProject(recordUndo = false) { p ->
+            p.copy(effects = p.effects.map { if (it.id == sel.id) transform(it) else it })
+        }
+    }
+
+    fun openHandwritingPanel() {
+        _uiState.update {
+            it.copy(
+                activePanel = EditorPanel.HANDWRITING,
+                selectedItem = SelectedTrackItem.None,
+                activeStrokePoints = emptyList()
+            )
+        }
+    }
+
+    fun setHandwritingBrush(colorHex: Int? = null, width: Float? = null) {
+        _uiState.update {
+            it.copy(
+                drawingColorHex = colorHex ?: it.drawingColorHex,
+                drawingBrushWidth = width?.coerceIn(4f, 36f) ?: it.drawingBrushWidth
+            )
+        }
+    }
+
+    fun startHandwritingStroke(normX: Float, normY: Float) {
+        val pt = DrawPoint(normX.coerceIn(0f, 1f), normY.coerceIn(0f, 1f))
+        _uiState.update { it.copy(activeStrokePoints = listOf(pt)) }
+    }
+
+    fun appendHandwritingPoint(normX: Float, normY: Float) {
+        val pt = DrawPoint(normX.coerceIn(0f, 1f), normY.coerceIn(0f, 1f))
+        _uiState.update { state ->
+            if (state.activeStrokePoints.size >= 400) state
+            else state.copy(activeStrokePoints = state.activeStrokePoints + pt)
+        }
+    }
+
+    fun finishHandwritingStroke() {
+        val pts = _uiState.value.activeStrokePoints
+        _uiState.update { it.copy(activeStrokePoints = emptyList()) }
+        if (pts.size < 2) return
+        val startAt = _uiState.value.currentTimeMs
+        val dur = 4000L
+        val stroke = HandwritingStroke(
+            colorHex = _uiState.value.drawingColorHex,
+            brushWidth = _uiState.value.drawingBrushWidth,
+            points = pts,
+            startMs = startAt,
+            endMs = startAt + dur
+        )
+        updateProject(recordUndo = true) { p -> p.copy(handwriting = p.handwriting + stroke) }
+    }
+
+    fun undoLastHandwritingStroke() {
+        val project = _uiState.value.activeProject ?: return
+        if (project.handwriting.isEmpty()) return
+        updateProject(recordUndo = true) { p -> p.copy(handwriting = p.handwriting.dropLast(1)) }
+    }
+
+    fun clearAllHandwriting() {
+        val project = _uiState.value.activeProject ?: return
+        if (project.handwriting.isEmpty()) return
+        updateProject(recordUndo = true) { p -> p.copy(handwriting = emptyList()) }
+        showToastStatus("Handwriting cleared")
+    }
+
     fun moveSelectedLayerOnCanvas(dxFraction: Float, dyFraction: Float) {
         val sel = _uiState.value.selectedItem
         updateProject(recordUndo = false) { p ->
             when (sel) {
                 is SelectedTrackItem.Overlay -> p.copy(
                     overlays = p.overlays.map {
+                        if (it.id == sel.id) it.copy(
+                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
+                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Effect -> p.copy(
+                    effects = p.effects.map {
                         if (it.id == sel.id) it.copy(
                             x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
                             y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
@@ -580,6 +684,14 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                         if (it.id == sel.id) it.copy(
                             scale = (it.scale * zoomMul).coerceIn(0.18f, 1.45f),
                             rotationDeg = it.rotationDeg + rotDelta
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Effect -> p.copy(
+                    effects = p.effects.map {
+                        if (it.id == sel.id) it.copy(
+                            widthFrac = (it.widthFrac * zoomMul).coerceIn(0.15f, 1f),
+                            heightFrac = (it.heightFrac * zoomMul).coerceIn(0.15f, 1f)
                         ) else it
                     }
                 )
@@ -707,6 +819,25 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun trimMainClipByHandle(clipId: String, isStartHandle: Boolean, deltaOutputMs: Long) {
+        updateProject(recordUndo = false) { p ->
+            p.copy(mainClips = p.mainClips.map { clip ->
+                if (clip.id != clipId) clip else {
+                    val deltaSourceMs = (deltaOutputMs * clip.speed).toLong()
+                    if (isStartHandle) {
+                        val nextStart = (clip.trimStartMs + deltaSourceMs)
+                            .coerceIn(0L, (clip.trimEndMs - 400L).coerceAtLeast(0L))
+                        clip.copy(trimStartMs = nextStart)
+                    } else {
+                        val nextEnd = (clip.trimEndMs + deltaSourceMs)
+                            .coerceIn((clip.trimStartMs + 400L).coerceAtMost(clip.originalDurationMs), clip.originalDurationMs)
+                        clip.copy(trimEndMs = nextEnd)
+                    }
+                }
+            })
+        }
+    }
+
     fun deleteSelectedItem() {
         val sel = _uiState.value.selectedItem
         if (sel is SelectedTrackItem.None) {
@@ -717,6 +848,8 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             when (sel) {
                 is SelectedTrackItem.MainClip -> p.copy(mainClips = p.mainClips.filterNot { it.id == sel.id })
                 is SelectedTrackItem.Overlay -> p.copy(overlays = p.overlays.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Effect -> p.copy(effects = p.effects.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Drawing -> p.copy(handwriting = p.handwriting.filterNot { it.id == sel.id })
                 is SelectedTrackItem.Text -> p.copy(textLayers = p.textLayers.filterNot { it.id == sel.id })
                 is SelectedTrackItem.Sticker -> p.copy(stickers = p.stickers.filterNot { it.id == sel.id })
                 is SelectedTrackItem.Audio -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == sel.id })
@@ -939,7 +1072,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             }
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            comp.renderFrame(canvas, w, h, project, timeMs, showWatermark = showWm)
+            comp.renderFrame(canvas, w, h, project, timeMs, showWatermark = showWm, backingBitmap = out)
             out
         }
         _uiState.update { it.copy(previewBitmap = bmp) }
@@ -1020,13 +1153,13 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         )
         exportJob?.cancel()
         exportJob = viewModelScope.launch {
-            _uiState.update { it.copy(exportState = ExportState.Exporting(0f, "Starting encoder...")) }
+            _uiState.update { it.copy(exportState = ExportState.Exporting(0f, "Starting fast encoder...", -1, 0)) }
             val result = VideoExportEngine.exportProject(
                 context = appContext,
                 project = project,
                 settings = settings,
-                onProgress = { pct, stage ->
-                    _uiState.update { it.copy(exportState = ExportState.Exporting(pct, stage)) }
+                onProgress = { pct, stage, etaSec, elapsedSec ->
+                    _uiState.update { it.copy(exportState = ExportState.Exporting(pct, stage, etaSec, elapsedSec)) }
                 }
             )
             _uiState.update { it.copy(exportState = result) }
@@ -1063,7 +1196,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             try {
                 val (w, h) = project.aspectRatio.exportDimensions(com.example.model.ExportResolution.P720)
                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                comp.renderFrame(Canvas(bmp), w, h, project, t, showWatermark = !_uiState.value.watermarkUnlocked)
+                comp.renderFrame(Canvas(bmp), w, h, project, t, showWatermark = !_uiState.value.watermarkUnlocked, backingBitmap = bmp)
                 val fileName = "OmniTools_Frame_${System.currentTimeMillis()}.png"
                 var saved = false
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {

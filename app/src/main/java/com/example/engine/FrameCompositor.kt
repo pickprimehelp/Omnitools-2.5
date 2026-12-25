@@ -8,6 +8,9 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -15,6 +18,10 @@ import android.media.MediaMetadataRetriever
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.example.model.ChromaKeySettings
+import com.example.model.EffectLayer
+import com.example.model.EffectType
+import com.example.model.HandwritingStroke
 import com.example.model.MediaKind
 import com.example.model.OverlayLayer
 import com.example.model.StickerLayer
@@ -26,29 +33,69 @@ import com.example.model.VideoClip
 import com.example.model.VideoProject
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Deterministic multi-track compositor used for BOTH Export MP4 rendering
  * and thumbnail / frame-accurate scrubbing previews.
+ *
+ * During export (`isExport = true`), it uses:
+ * - SequentialVideoFrameReader (MediaCodec YUV420) instead of random-access GOP re-seeking
+ * - Cached static image bitmaps & pre-keyed PNG overlays
+ * - Cached watermark bitmap & TextLayer StaticLayouts
+ * - Reusable buffers/paints/matrices to minimize GC churn
  */
 class FrameCompositor(
     private val context: Context,
     private val isExport: Boolean = false
 ) {
     private val retrievers = HashMap<String, MediaMetadataRetriever>()
+    private val sequentialReaders = HashMap<String, SequentialVideoFrameReader>()
+    private val imageCache = HashMap<String, Bitmap>()
+    private val keyedImageOverlayCache = HashMap<String, Pair<ChromaKeySettings, Bitmap>>()
+
+    // Reusable drawing primitives
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val watermarkBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(145, 10, 12, 16)
+    private val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
     }
-    private val watermarkBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fxPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.argb(120, 255, 255, 255)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
-    private val watermarkTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(235, 255, 255, 255)
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
+    private val drawMatrix = Matrix()
+    private val tempRectF = RectF()
+    private val tempSrcRect = Rect()
+    private val tempDstRect = Rect()
+    private val strokePath = Path()
+
+    // Cached watermark bitmap per canvas size
+    private var watermarkBitmap: Bitmap? = null
+    private var watermarkKey: Long = -1L
+
+    // Cached text layout objects keyed by stable text properties
+    private data class TextLayoutKey(
+        val id: String,
+        val text: String,
+        val fontStyle: TextFontStyle,
+        val textColorHex: Int,
+        val strokeColorHex: Int,
+        val strokeWidth: Float,
+        val basePxBucket: Int,
+        val maxTextW: Int
+    )
+
+    private data class CachedTextLayout(
+        val layout: StaticLayout,
+        val strokeLayout: StaticLayout?,
+        val textWidth: Float,
+        val textHeight: Float
+    )
+
+    private val textLayoutCache = HashMap<TextLayoutKey, CachedTextLayout>()
 
     private fun retrieverFor(uriString: String): MediaMetadataRetriever? {
         retrievers[uriString]?.let { return it }
@@ -57,9 +104,27 @@ class FrameCompositor(
         return r
     }
 
+    private fun sequentialReaderFor(uriString: String, maxDim: Int): SequentialVideoFrameReader {
+        val key = "$uriString@$maxDim"
+        sequentialReaders[key]?.let { return it }
+        return SequentialVideoFrameReader(context, uriString, maxDim).also {
+            sequentialReaders[key] = it
+        }
+    }
+
     fun release() {
+        sequentialReaders.values.forEach { runCatching { it.release() } }
+        sequentialReaders.clear()
         retrievers.values.forEach { runCatching { it.release() } }
         retrievers.clear()
+        imageCache.values.forEach { runCatching { if (!it.isRecycled) it.recycle() } }
+        imageCache.clear()
+        keyedImageOverlayCache.values.forEach { (_, bmp) -> runCatching { if (!bmp.isRecycled) bmp.recycle() } }
+        keyedImageOverlayCache.clear()
+        watermarkBitmap?.recycle()
+        watermarkBitmap = null
+        watermarkKey = -1L
+        textLayoutCache.clear()
     }
 
     fun findActiveClip(project: VideoProject, timeMs: Long): Triple<VideoClip, Long, VideoClip?>? {
@@ -83,7 +148,8 @@ class FrameCompositor(
         height: Int,
         project: VideoProject,
         timeMs: Long,
-        showWatermark: Boolean
+        showWatermark: Boolean,
+        backingBitmap: Bitmap? = null
     ) {
         // Cinema studio background
         canvas.drawColor(Color.rgb(10, 12, 16))
@@ -134,52 +200,96 @@ class FrameCompositor(
             }
         }
 
-        // 2. Overlay Layers (with real YCbCr Chroma Key!)
+        // 2. Overlay Layers (with real YCbCr Chroma Key + static image caching!)
         val overlayMaxDim = if (isExport) max(width, height).coerceAtMost(960) else 480
         project.overlays.forEach { layer ->
             if (timeMs in layer.startMs..layer.endMs) {
-                val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
-                val srcMs = if (layer.sourceDurationMs > 0L) {
-                    layer.sourceTrimStartMs + (localMs % layer.sourceDurationMs.coerceAtLeast(1L))
-                } else 0L
-                val rawBmp = fetchFrame(layer.uriString, layer.kind, srcMs, overlayMaxDim)
-                if (rawBmp != null) {
-                    val processed = if (layer.chromaKey.enabled) {
-                        val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
-                        ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey)
-                    } else rawBmp
-                    drawOverlayLayer(canvas, width, height, processed, layer)
-                    if (processed !== rawBmp) processed.recycle()
+                val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
+                if (layer.kind == MediaKind.IMAGE && effectiveKey.enabled) {
+                    val cached = keyedImageOverlayCache[layer.id]
+                    val processed = if (cached != null && cached.first == effectiveKey && !cached.second.isRecycled) {
+                        cached.second
+                    } else {
+                        val raw = fetchFrame(layer.uriString, MediaKind.IMAGE, 0L, overlayMaxDim)
+                        if (raw != null) {
+                            val keyed = ChromaKeyProcessor.applyChromaKey(raw, effectiveKey, useReusableBuffer = false)
+                            cached?.second?.let { old -> if (!old.isRecycled && old !== keyed) old.recycle() }
+                            keyedImageOverlayCache[layer.id] = effectiveKey to keyed
+                            keyed
+                        } else null
+                    }
+                    if (processed != null) {
+                        drawOverlayLayer(canvas, width, height, processed, layer)
+                    }
+                } else {
+                    val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
+                    val srcMs = if (layer.sourceDurationMs > 0L) {
+                        layer.sourceTrimStartMs + (localMs % layer.sourceDurationMs.coerceAtLeast(1L))
+                    } else 0L
+                    val rawBmp = fetchFrame(layer.uriString, layer.kind, srcMs, overlayMaxDim)
+                    if (rawBmp != null) {
+                        val processed = if (effectiveKey.enabled) {
+                            ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey, useReusableBuffer = isExport)
+                        } else rawBmp
+                        drawOverlayLayer(canvas, width, height, processed, layer)
+                        if (!isExport && processed !== rawBmp) processed.recycle()
+                    }
                 }
             }
         }
 
-        // 3. Sticker Layers
+        // 3. FX Effect Layers (Mosaic Blur, Pixelate, Vignette, Warm Glow)
+        if (project.effects.isNotEmpty()) {
+            project.effects.forEach { fx ->
+                if (timeMs in fx.startMs..fx.endMs) {
+                    drawEffectLayer(canvas, width, height, fx, backingBitmap)
+                }
+            }
+        }
+
+        // 4. Handwriting Brush Strokes
+        if (project.handwriting.isNotEmpty()) {
+            project.handwriting.forEach { stroke ->
+                if (timeMs in stroke.startMs..stroke.endMs && stroke.points.size >= 2) {
+                    drawHandwritingStroke(canvas, width, height, stroke)
+                }
+            }
+        }
+
+        // 5. Sticker Layers
         project.stickers.forEach { sticker ->
             if (timeMs in sticker.startMs..sticker.endMs) {
                 drawStickerLayer(canvas, width, height, sticker, timeMs)
             }
         }
 
-        // 4. Text Layers
+        // 6. Text Layers
         project.textLayers.forEach { text ->
             if (timeMs in text.startMs..text.endMs) {
                 drawTextLayer(canvas, width, height, text, timeMs)
             }
         }
 
-        // 5. Watermark (removed ONLY after Rewarded Ad unlock!)
+        // 7. Watermark (removed ONLY after Rewarded Ad unlock!)
         if (showWatermark) {
-            drawWatermark(canvas, width, height)
+            drawWatermarkCached(canvas, width, height)
         }
     }
 
     private fun fetchFrame(uriString: String, kind: MediaKind, timeMs: Long, maxDim: Int): Bitmap? {
         if (kind == MediaKind.IMAGE) {
-            return MediaInspector.loadImageScaled(context, uriString, maxDim)
+            val key = "$uriString@$maxDim"
+            imageCache[key]?.takeIf { !it.isRecycled }?.let { return it }
+            return MediaInspector.loadImageScaled(context, uriString, maxDim)?.also {
+                imageCache[key] = it
+            }
         }
-        val r = retrieverFor(uriString) ?: return null
-        return MediaInspector.getVideoFrame(r, timeMs, maxDim, exact = isExport)
+        return if (isExport) {
+            sequentialReaderFor(uriString, maxDim).getFrameAt(timeMs)
+        } else {
+            val r = retrieverFor(uriString) ?: return null
+            MediaInspector.getVideoFrame(r, timeMs, maxDim, exact = false)
+        }
     }
 
     private fun drawMainClip(
@@ -205,17 +315,16 @@ class FrameCompositor(
         }
         val finalScale = baseScale * clip.scale.coerceIn(0.5f, 3f) * extraScale
 
-        val matrix = Matrix().apply {
-            postTranslate(-bw / 2f, -bh / 2f)
-            postRotate(clip.rotationDeg.toFloat())
-            val sx = finalScale * (if (clip.flipH) -1f else 1f)
-            val sy = finalScale * (if (clip.flipV) -1f else 1f)
-            postScale(sx, sy)
-            postTranslate(
-                cw / 2f + clip.offsetX * cw * 0.5f + txOffset,
-                ch / 2f + clip.offsetY * ch * 0.5f
-            )
-        }
+        drawMatrix.reset()
+        drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
+        drawMatrix.postRotate(clip.rotationDeg.toFloat())
+        val sx = finalScale * (if (clip.flipH) -1f else 1f)
+        val sy = finalScale * (if (clip.flipV) -1f else 1f)
+        drawMatrix.postScale(sx, sy)
+        drawMatrix.postTranslate(
+            cw / 2f + clip.offsetX * cw * 0.5f + txOffset,
+            ch / 2f + clip.offsetY * ch * 0.5f
+        )
 
         paint.reset()
         paint.isAntiAlias = true
@@ -224,7 +333,7 @@ class FrameCompositor(
         paint.colorFilter = ColorMatrixColorFilter(
             ChromaKeyProcessor.buildColorMatrix(clip.filter, clip.brightness, clip.contrast, clip.saturation)
         )
-        canvas.drawBitmap(bmp, matrix, paint)
+        canvas.drawBitmap(bmp, drawMatrix, paint)
         paint.colorFilter = null
         paint.alpha = 255
     }
@@ -241,19 +350,123 @@ class FrameCompositor(
         val targetW = cw * layer.scale.coerceIn(0.15f, 1.5f)
         val s = targetW / bw
 
-        val matrix = Matrix().apply {
-            postTranslate(-bw / 2f, -bh / 2f)
-            postScale(if (layer.flipH) -s else s, s)
-            postRotate(layer.rotationDeg)
-            postTranslate(cw * layer.x, ch * layer.y)
-        }
+        drawMatrix.reset()
+        drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
+        drawMatrix.postScale(if (layer.flipH) -s else s, s)
+        drawMatrix.postRotate(layer.rotationDeg)
+        drawMatrix.postTranslate(cw * layer.x, ch * layer.y)
 
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
         paint.alpha = (layer.opacity.coerceIn(0f, 1f) * 255).toInt()
-        canvas.drawBitmap(bmp, matrix, paint)
+        canvas.drawBitmap(bmp, drawMatrix, paint)
         paint.alpha = 255
+    }
+
+    private fun drawEffectLayer(
+        canvas: Canvas,
+        cw: Int,
+        ch: Int,
+        fx: EffectLayer,
+        backingBitmap: Bitmap?
+    ) {
+        val intensity = fx.intensity.coerceIn(0.1f, 1f)
+        val cx = cw * fx.x
+        val cy = ch * fx.y
+        val rw = cw * fx.widthFrac.coerceIn(0.15f, 1f)
+        val rh = ch * fx.heightFrac.coerceIn(0.15f, 1f)
+        val left = (cx - rw / 2f).roundToInt().coerceIn(0, cw - 2)
+        val top = (cy - rh / 2f).roundToInt().coerceIn(0, ch - 2)
+        val right = (cx + rw / 2f).roundToInt().coerceIn(left + 2, cw)
+        val bottom = (cy + rh / 2f).roundToInt().coerceIn(top + 2, ch)
+
+        when (fx.type) {
+            EffectType.BLUR, EffectType.PIXELATE -> {
+                if (backingBitmap != null && !backingBitmap.isRecycled) {
+                    val regW = right - left
+                    val regH = bottom - top
+                    val factor = if (fx.type == EffectType.BLUR) {
+                        (0.03f + (1f - intensity) * 0.14f)
+                    } else {
+                        (0.015f + (1f - intensity) * 0.06f)
+                    }
+                    val smallW = (regW * factor).toInt().coerceIn(3, 64)
+                    val smallH = (regH * factor).toInt().coerceIn(3, 64)
+                    val small = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+                    val smallCanvas = Canvas(small)
+                    tempSrcRect.set(left, top, right, bottom)
+                    tempDstRect.set(0, 0, smallW, smallH)
+                    fxPaint.isFilterBitmap = fx.type == EffectType.BLUR
+                    fxPaint.shader = null
+                    fxPaint.alpha = 255
+                    smallCanvas.drawBitmap(backingBitmap, tempSrcRect, tempDstRect, fxPaint)
+
+                    // Re-draw downscaled region over the canvas (smooth blur or crisp pixelate blocks)
+                    fxPaint.isFilterBitmap = fx.type == EffectType.BLUR
+                    canvas.save()
+                    tempRectF.set(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+                    val radius = if (fx.type == EffectType.BLUR) 16f else 4f
+                    strokePath.reset()
+                    strokePath.addRoundRect(tempRectF, radius, radius, Path.Direction.CW)
+                    canvas.clipPath(strokePath)
+                    canvas.drawBitmap(small, null, tempRectF, fxPaint)
+                    canvas.restore()
+                    small.recycle()
+                }
+            }
+            EffectType.VIGNETTE -> {
+                val radius = max(cw, ch) * (0.95f - intensity * 0.25f)
+                fxPaint.shader = RadialGradient(
+                    cw / 2f, ch / 2f, radius.coerceAtLeast(10f),
+                    intArrayOf(Color.TRANSPARENT, Color.argb((intensity * 210).toInt(), 0, 0, 0)),
+                    floatArrayOf(0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                fxPaint.alpha = 255
+                canvas.drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), fxPaint)
+                fxPaint.shader = null
+            }
+            EffectType.WARM_GLOW -> {
+                val r = max(rw, rh) * 0.7f
+                fxPaint.shader = RadialGradient(
+                    cx, cy, r.coerceAtLeast(10f),
+                    intArrayOf(
+                        Color.argb((intensity * 115).toInt(), 255, 175, 80),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                fxPaint.alpha = 255
+                canvas.drawCircle(cx, cy, r, fxPaint)
+                fxPaint.shader = null
+            }
+        }
+    }
+
+    private fun drawHandwritingStroke(
+        canvas: Canvas,
+        cw: Int,
+        ch: Int,
+        stroke: HandwritingStroke
+    ) {
+        strokePath.reset()
+        val first = stroke.points[0]
+        strokePath.moveTo(first.x * cw, first.y * ch)
+        for (i in 1 until stroke.points.size) {
+            val prev = stroke.points[i - 1]
+            val cur = stroke.points[i]
+            val midX = (prev.x + cur.x) * 0.5f * cw
+            val midY = (prev.y + cur.y) * 0.5f * ch
+            strokePath.quadTo(prev.x * cw, prev.y * ch, midX, midY)
+        }
+        val last = stroke.points.last()
+        strokePath.lineTo(last.x * cw, last.y * ch)
+
+        strokePaint.color = stroke.colorHex
+        strokePaint.strokeWidth = (stroke.brushWidth * (min(cw, ch) / 480f)).coerceAtLeast(2f)
+        canvas.drawPath(strokePath, strokePaint)
     }
 
     private fun computeAnimValues(
@@ -296,17 +509,14 @@ class FrameCompositor(
             sticker.durationMs
         )
         val baseSize = min(cw, ch) * 0.14f * sticker.scale.coerceIn(0.4f, 3f) * animScale
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = baseSize
-            textAlign = Paint.Align.CENTER
-            alpha = (sticker.opacity.coerceIn(0f, 1f) * animAlpha * 255).toInt()
-        }
-        val fm = p.fontMetrics
+        stickerPaint.textSize = baseSize
+        stickerPaint.alpha = (sticker.opacity.coerceIn(0f, 1f) * animAlpha * 255).toInt()
+        val fm = stickerPaint.fontMetrics
         val baseline = -(fm.ascent + fm.descent) / 2f
         canvas.save()
         canvas.translate(cw * sticker.x, ch * (sticker.y + animTy))
         canvas.rotate(sticker.rotationDeg)
-        canvas.drawText(sticker.emoji, 0f, baseline, p)
+        canvas.drawText(sticker.emoji, 0f, baseline, stickerPaint)
         canvas.restore()
     }
 
@@ -324,18 +534,64 @@ class FrameCompositor(
             layer.durationMs
         )
         val basePx = min(cw, ch) * 0.068f * layer.scale.coerceIn(0.4f, 3f) * animScale
+        val maxTextW = (cw * 0.86f).toInt().coerceAtLeast(60)
+        // Quantize font bucket slightly during animation so StaticLayouts are reused across frames
+        val bucketPx = basePx.roundToInt().coerceAtLeast(8)
+        val key = TextLayoutKey(
+            id = layer.id,
+            text = layer.text,
+            fontStyle = layer.fontStyle,
+            textColorHex = layer.textColorHex,
+            strokeColorHex = layer.strokeColorHex,
+            strokeWidth = layer.strokeWidth,
+            basePxBucket = bucketPx,
+            maxTextW = maxTextW
+        )
+
+        val cached = textLayoutCache[key] ?: buildTextLayout(layer, bucketPx.toFloat(), maxTextW).also {
+            if (textLayoutCache.size > 48) textLayoutCache.clear()
+            textLayoutCache[key] = it
+        }
+
+        val alphaInt = (animAlpha * 255).toInt().coerceIn(0, 255)
+        cached.layout.paint.alpha = (Color.alpha(layer.textColorHex) * alphaInt) / 255
+        cached.strokeLayout?.paint?.alpha = alphaInt
+
+        canvas.save()
+        canvas.translate(cw * layer.x, ch * (layer.y + animTy))
+        canvas.rotate(layer.rotationDeg)
+
+        if (Color.alpha(layer.bgColorHex) > 0) {
+            val padX = basePx * 0.45f
+            val padY = basePx * 0.25f
+            tempRectF.set(
+                -cached.textWidth / 2f - padX,
+                -cached.textHeight / 2f - padY,
+                cached.textWidth / 2f + padX,
+                cached.textHeight / 2f + padY
+            )
+            bgPaint.color = layer.bgColorHex
+            bgPaint.alpha = (Color.alpha(layer.bgColorHex) * animAlpha).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(tempRectF, basePx * 0.25f, basePx * 0.25f, bgPaint)
+        }
+
+        canvas.translate(-maxTextW / 2f, -cached.textHeight / 2f)
+        cached.strokeLayout?.draw(canvas)
+        cached.layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun buildTextLayout(layer: TextLayer, basePx: Float, maxTextW: Int): CachedTextLayout {
         val typeface = when (layer.fontStyle) {
             TextFontStyle.MODERN -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             TextFontStyle.BOLD -> Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
             TextFontStyle.SERIF -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
             TextFontStyle.MONO -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
-        val maxTextW = (cw * 0.86f).toInt().coerceAtLeast(60)
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = basePx
             this.typeface = typeface
             color = layer.textColorHex
-            alpha = (Color.alpha(layer.textColorHex) * animAlpha).toInt().coerceIn(0, 255)
         }
         val layout = StaticLayout.Builder.obtain(layer.text, 0, layer.text.length, tp, maxTextW)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -346,71 +602,77 @@ class FrameCompositor(
         for (i in 0 until layout.lineCount) {
             textW = max(textW, layout.getLineWidth(i))
         }
-        val textH = layout.height.toFloat()
-
-        canvas.save()
-        canvas.translate(cw * layer.x, ch * (layer.y + animTy))
-        canvas.rotate(layer.rotationDeg)
-
-        if (Color.alpha(layer.bgColorHex) > 0) {
-            val padX = basePx * 0.45f
-            val padY = basePx * 0.25f
-            val rect = RectF(-textW / 2f - padX, -textH / 2f - padY, textW / 2f + padX, textH / 2f + padY)
-            bgPaint.color = layer.bgColorHex
-            bgPaint.alpha = (Color.alpha(layer.bgColorHex) * animAlpha).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(rect, basePx * 0.25f, basePx * 0.25f, bgPaint)
-        }
-
-        canvas.translate(-maxTextW / 2f, -textH / 2f)
-
-        // Stroke outline
-        if (layer.strokeWidth > 0f) {
+        val strokeLayout = if (layer.strokeWidth > 0f) {
             val strokeTp = TextPaint(tp).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = layer.strokeWidth * (basePx / 48f).coerceAtLeast(1.5f)
                 strokeJoin = Paint.Join.ROUND
                 color = layer.strokeColorHex
-                alpha = (255 * animAlpha).toInt().coerceIn(0, 255)
             }
-            val strokeLayout = StaticLayout.Builder.obtain(layer.text, 0, layer.text.length, strokeTp, maxTextW)
+            StaticLayout.Builder.obtain(layer.text, 0, layer.text.length, strokeTp, maxTextW)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setIncludePad(false)
                 .build()
-            strokeLayout.draw(canvas)
-        }
+        } else null
 
-        layout.draw(canvas)
-        canvas.restore()
+        return CachedTextLayout(layout, strokeLayout, textW, layout.height.toFloat())
     }
 
-    private fun drawWatermark(canvas: Canvas, cw: Int, ch: Int) {
-        val label = "OmniTools Studio"
+    private fun drawWatermarkCached(canvas: Canvas, cw: Int, ch: Int) {
+        val sizeKey = (cw.toLong() shl 32) or (ch.toLong() and 0xFFFFFFFFL)
         val unit = min(cw, ch)
-        val textSize = (unit * 0.032f).coerceAtLeast(12f)
-        watermarkTextPaint.textSize = textSize
-        val padH = textSize * 0.65f
-        val padV = textSize * 0.35f
-        val dotR = textSize * 0.22f
-        val textW = watermarkTextPaint.measureText(label)
-        val boxW = textW + padH * 2f + dotR * 3.2f
-        val boxH = textSize + padV * 2f
         val margin = unit * 0.032f
 
-        val rect = RectF(cw - margin - boxW, ch - margin - boxH, cw - margin, ch - margin)
-        watermarkBorderPaint.strokeWidth = (unit * 0.002f).coerceAtLeast(1f)
-        canvas.drawRoundRect(rect, boxH / 2f, boxH / 2f, watermarkBgPaint)
-        canvas.drawRoundRect(rect, boxH / 2f, boxH / 2f, watermarkBorderPaint)
+        val bmp = watermarkBitmap?.takeIf { !it.isRecycled && watermarkKey == sizeKey } ?: run {
+            val label = "OmniTools Studio"
+            val textSize = (unit * 0.032f).coerceAtLeast(12f)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(235, 255, 255, 255)
+                this.textSize = textSize
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val padH = textSize * 0.65f
+            val padV = textSize * 0.35f
+            val dotR = textSize * 0.22f
+            val textW = textPaint.measureText(label)
+            val boxW = (textW + padH * 2f + dotR * 3.2f).roundToInt().coerceAtLeast(40)
+            val boxH = (textSize + padV * 2f).roundToInt().coerceAtLeast(16)
+            val borderW = (unit * 0.002f).coerceAtLeast(1f)
 
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                rect.left, rect.top, rect.left + dotR * 2f, rect.bottom,
-                Color.rgb(255, 59, 92), Color.rgb(0, 212, 180), Shader.TileMode.CLAMP
-            )
+            val created = Bitmap.createBitmap(boxW + 4, boxH + 4, Bitmap.Config.ARGB_8888)
+            val c = Canvas(created)
+            val rect = RectF(2f, 2f, boxW + 2f, boxH + 2f)
+
+            val wmBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(145, 10, 12, 16) }
+            val wmBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = borderW
+                color = Color.argb(120, 255, 255, 255)
+            }
+            c.drawRoundRect(rect, boxH / 2f, boxH / 2f, wmBg)
+            c.drawRoundRect(rect, boxH / 2f, boxH / 2f, wmBorder)
+
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    rect.left, rect.top, rect.left + dotR * 2f, rect.bottom,
+                    Color.rgb(255, 64, 58), Color.rgb(0, 229, 184), Shader.TileMode.CLAMP
+                )
+            }
+            c.drawCircle(rect.left + padH + dotR, rect.centerY(), dotR, dotPaint)
+
+            val fm = textPaint.fontMetrics
+            val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
+            c.drawText(label, rect.left + padH + dotR * 3.2f, baseline, textPaint)
+
+            watermarkBitmap?.recycle()
+            watermarkBitmap = created
+            watermarkKey = sizeKey
+            created
         }
-        canvas.drawCircle(rect.left + padH + dotR, rect.centerY(), dotR, dotPaint)
 
-        val fm = watermarkTextPaint.fontMetrics
-        val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(label, rect.left + padH + dotR * 3.2f, baseline, watermarkTextPaint)
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
+        canvas.drawBitmap(bmp, cw - margin - bmp.width, ch - margin - bmp.height, paint)
     }
 }

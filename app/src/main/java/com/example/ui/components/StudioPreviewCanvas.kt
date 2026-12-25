@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +40,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -47,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AspectRatioMode
+import com.example.model.DrawPoint
 import com.example.model.SelectedTrackItem
 import com.example.model.VideoProject
 import com.example.ui.theme.ChromaTeal
@@ -63,14 +70,24 @@ fun StudioPreviewCanvas(
     previewBitmap: android.graphics.Bitmap?,
     selectedItem: SelectedTrackItem,
     isImporting: Boolean,
+    isDrawingMode: Boolean = false,
+    drawingColorHex: Int = 0xFFFF403A.toInt(),
+    drawingBrushWidth: Float = 12f,
+    activeStrokePoints: List<DrawPoint> = emptyList(),
     onAddMedia: () -> Unit,
     onDragLayer: (dxFraction: Float, dyFraction: Float) -> Unit,
     onTransformLayer: (zoom: Float, rotationDeg: Float) -> Unit,
+    onDrawStart: (Float, Float) -> Unit = { _, _ -> },
+    onDrawPoint: (Float, Float) -> Unit = { _, _ -> },
+    onDrawEnd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val canManipulateLayer = selectedItem is SelectedTrackItem.Overlay ||
-        selectedItem is SelectedTrackItem.Text ||
-        selectedItem is SelectedTrackItem.Sticker
+    val canManipulateLayer = !isDrawingMode && (
+        selectedItem is SelectedTrackItem.Overlay ||
+            selectedItem is SelectedTrackItem.Effect ||
+            selectedItem is SelectedTrackItem.Text ||
+            selectedItem is SelectedTrackItem.Sticker
+        )
 
     BoxWithConstraints(
         modifier = modifier
@@ -96,12 +113,32 @@ fun StudioPreviewCanvas(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF05070A))
                 .border(
-                    width = 1.dp,
-                    color = if (canManipulateLayer) ChromaTeal.copy(alpha = 0.7f) else StudioBorder,
+                    width = if (isDrawingMode) 2.dp else 1.dp,
+                    color = when {
+                        isDrawingMode -> Color(drawingColorHex)
+                        canManipulateLayer -> ChromaTeal.copy(alpha = 0.7f)
+                        else -> StudioBorder
+                    },
                     shape = RoundedCornerShape(10.dp)
                 )
-                .pointerInput(canManipulateLayer, selectedItem) {
-                    if (canManipulateLayer) {
+                .pointerInput(isDrawingMode, canManipulateLayer, selectedItem) {
+                    if (isDrawingMode) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                onDrawStart(offset.x / w, offset.y / h)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                onDrawPoint(change.position.x / w, change.position.y / h)
+                            },
+                            onDragEnd = { onDrawEnd() },
+                            onDragCancel = { onDrawEnd() }
+                        )
+                    } else if (canManipulateLayer) {
                         detectTransformGestures { _, pan, zoom, rotation ->
                             if (pan.x != 0f || pan.y != 0f) {
                                 onDragLayer(
@@ -149,6 +186,44 @@ fun StudioPreviewCanvas(
                             color = StudioTextSecondary
                         )
                     }
+                }
+            }
+
+            // Live finger-drawing stroke overlay
+            if (isDrawingMode && activeStrokePoints.size >= 2) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val path = Path().apply {
+                        val f = activeStrokePoints[0]
+                        moveTo(f.x * size.width, f.y * size.height)
+                        for (i in 1 until activeStrokePoints.size) {
+                            val p = activeStrokePoints[i]
+                            lineTo(p.x * size.width, p.y * size.height)
+                        }
+                    }
+                    val strokePx = (drawingBrushWidth * (size.minDimension / 480f)).coerceAtLeast(2f)
+                    drawPath(
+                        path = path,
+                        color = Color(drawingColorHex),
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+            }
+
+            // Drawing mode hint badge
+            if (isDrawingMode && project.mainClips.isNotEmpty()) {
+                Surface(
+                    color = Color(drawingColorHex).copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = "DRAW MODE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                        color = if (drawingColorHex == 0xFFFFFFFF.toInt() || drawingColorHex == 0xFFFFD600.toInt()) Color.Black else Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
                 }
             }
 

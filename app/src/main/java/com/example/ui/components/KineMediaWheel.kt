@@ -22,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -96,6 +99,8 @@ fun KineMediaWheel(
     onCenterPlayClick: () -> Unit,
     onLayerOverlayMedia: () -> Unit,
     onLayerChromaKey: () -> Unit,
+    onLayerEffect: () -> Unit,
+    onLayerHandwriting: () -> Unit,
     onLayerText: () -> Unit,
     onLayerSticker: () -> Unit,
     modifier: Modifier = Modifier
@@ -115,8 +120,7 @@ fun KineMediaWheel(
                     .clip(RoundedCornerShape(16.dp))
                     .background(StudioPanel)
                     .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.SpaceEvenly
+                    .padding(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -138,10 +142,20 @@ fun KineMediaWheel(
                         )
                     }
                 }
-                LayerMenuItem(Icons.Rounded.PermMedia, "Media", ChromaTeal, onLayerOverlayMedia)
-                LayerMenuItem(Icons.Rounded.AutoAwesome, "Chroma Key", Color(0xFF4ADE80), onLayerChromaKey)
-                LayerMenuItem(Icons.Rounded.TextFields, "Text", KineYellow, onLayerText)
-                LayerMenuItem(Icons.Rounded.EmojiEmotions, "Sticker", Color(0xFFCE93D8), onLayerSticker)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LayerMenuItem(Icons.Rounded.PermMedia, "Media", ChromaTeal, onLayerOverlayMedia)
+                    LayerMenuItem(Icons.Rounded.AutoAwesome, "Chroma Key", Color(0xFF4ADE80), onLayerChromaKey)
+                    LayerMenuItem(Icons.Rounded.BlurOn, "FX Effect", Color(0xFFB388FF), onLayerEffect)
+                    LayerMenuItem(Icons.Rounded.TextFields, "Text", KineYellow, onLayerText)
+                    LayerMenuItem(Icons.Rounded.EmojiEmotions, "Sticker", Color(0xFFCE93D8), onLayerSticker)
+                    LayerMenuItem(Icons.Rounded.Brush, "Handwriting", Color(0xFFFF8A65), onLayerHandwriting)
+                }
             }
             return@Box
         }
@@ -333,11 +347,14 @@ fun KinePropertiesGrid(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onChromaQuickOpen: () -> Unit,
+    onMoveClip: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val headerTitle = when (selectedItem) {
         is SelectedTrackItem.MainClip -> "Video Clip"
         is SelectedTrackItem.Overlay -> "Overlay"
+        is SelectedTrackItem.Effect -> "FX Effect"
+        is SelectedTrackItem.Drawing -> "Handwriting"
         is SelectedTrackItem.Text -> "Text"
         is SelectedTrackItem.Sticker -> "Sticker"
         is SelectedTrackItem.Audio -> "Audio"
@@ -400,6 +417,10 @@ fun KinePropertiesGrid(
                         PropItem(Icons.Rounded.SwapHoriz, "Trans", { onOpenPanel(EditorPanel.TRANSITION) }, activePanel == EditorPanel.TRANSITION),
                         PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false)
                     )
+                    PropRow(
+                        PropItem(Icons.AutoMirrored.Rounded.ArrowBack, "Move L", { onMoveClip(-1) }, false, ChromaTeal),
+                        PropItem(Icons.AutoMirrored.Rounded.ArrowForward, "Move R", { onMoveClip(1) }, false, ChromaTeal)
+                    )
                 }
                 is SelectedTrackItem.Overlay -> {
                     PropRow(
@@ -409,6 +430,18 @@ fun KinePropertiesGrid(
                     PropRow(
                         PropItem(Icons.Rounded.VolumeUp, "Mixer", { onOpenPanel(EditorPanel.VOLUME) }, activePanel == EditorPanel.VOLUME),
                         PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false)
+                    )
+                }
+                is SelectedTrackItem.Effect -> {
+                    PropRow(
+                        PropItem(Icons.Rounded.BlurOn, "FX Edit", { onOpenPanel(EditorPanel.EFFECT_EDIT) }, activePanel == EditorPanel.EFFECT_EDIT, Color(0xFFB388FF)),
+                        PropItem(Icons.Rounded.DeleteOutline, "Delete", onDelete, false, CinemaCrimson)
+                    )
+                }
+                is SelectedTrackItem.Drawing -> {
+                    PropRow(
+                        PropItem(Icons.Rounded.Brush, "Brush", { onOpenPanel(EditorPanel.HANDWRITING) }, activePanel == EditorPanel.HANDWRITING, Color(0xFFFF8A65)),
+                        PropItem(Icons.Rounded.DeleteOutline, "Delete", onDelete, false, CinemaCrimson)
                     )
                 }
                 is SelectedTrackItem.Text -> {

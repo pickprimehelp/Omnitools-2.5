@@ -45,7 +45,7 @@ object VideoExportEngine {
         context: Context,
         project: VideoProject,
         settings: ExportSettings,
-        onProgress: (Float, String) -> Unit
+        onProgress: (Float, String, Int, Int) -> Unit // progress, stage, etaSeconds, elapsedSeconds
     ): ExportState = withContext(Dispatchers.IO) {
         val totalDurationMs = project.totalDurationMs.coerceAtLeast(1000L)
         if (project.mainClips.isEmpty()) {
@@ -71,12 +71,13 @@ object VideoExportEngine {
         var eglHelper: EglBitmapBlitter? = null
         var muxer: MediaMuxer? = null
 
+        val exportStartWallMs = System.currentTimeMillis()
         try {
-            onProgress(0.02f, "Preparing ${width}x${height} studio encoder...")
+            onProgress(0.02f, "Preparing ${width}x${height} fast encoder...", -1, 0)
             coroutineContext.ensureActive()
 
             // 1. Mix audio tracks first so final muxing stays single-pass
-            onProgress(0.06f, "Mixing audio & voiceover tracks...")
+            onProgress(0.06f, "Mixing audio & voiceover tracks...", -1, ((System.currentTimeMillis() - exportStartWallMs) / 1000L).toInt())
             val hasMixedAudio = AudioMixerEngine.renderMixedAudioM4a(context, project, totalDurationMs, audioFile)
             coroutineContext.ensureActive()
 
@@ -133,19 +134,37 @@ object VideoExportEngine {
                 }
             }
 
-            // 3. Render & encode frame by frame
+            // 3. Render & encode frame by frame (sequential decoder + cached layers)
+            val renderStartMs = System.currentTimeMillis()
             for (frameIndex in 0 until totalFrames) {
                 coroutineContext.ensureActive()
                 val timeMs = (frameIndex * 1000L) / fps
                 val ptsNs = (frameIndex * 1_000_000_000L) / fps
 
-                compositor.renderFrame(canvas, width, height, project, timeMs, showWatermark)
+                compositor.renderFrame(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    project = project,
+                    timeMs = timeMs,
+                    showWatermark = showWatermark,
+                    backingBitmap = frameBmp
+                )
                 eglHelper.drawBitmap(frameBmp, ptsNs)
                 drainEncoder(false)
 
-                if (frameIndex % 3 == 0 || frameIndex == totalFrames - 1) {
+                if (frameIndex % 4 == 0 || frameIndex == totalFrames - 1) {
+                    val now = System.currentTimeMillis()
+                    val elapsedSec = ((now - exportStartWallMs) / 1000L).toInt()
+                    val doneFrames = frameIndex + 1
+                    val renderElapsedMs = (now - renderStartMs).coerceAtLeast(1L)
+                    val etaSec = if (doneFrames >= 4) {
+                        val msPerFrame = renderElapsedMs.toFloat() / doneFrames.toFloat()
+                        ((totalFrames - doneFrames) * msPerFrame / 1000f).toInt().coerceAtLeast(1)
+                    } else -1
                     val pct = 0.12f + (frameIndex.toFloat() / totalFrames.toFloat()) * 0.78f
-                    onProgress(pct, "Rendering frame ${frameIndex + 1} / $totalFrames")
+                    val etaLabel = if (etaSec > 0) " • ~${etaSec}s left" else ""
+                    onProgress(pct, "Rendering $doneFrames / $totalFrames$etaLabel", etaSec, elapsedSec)
                 }
             }
 
@@ -155,7 +174,8 @@ object VideoExportEngine {
             muxer = null
 
             // 4. Mux video + mixed AAC audio into final MP4
-            onProgress(0.92f, "Finalizing MP4 container...")
+            val elapsedMux = ((System.currentTimeMillis() - exportStartWallMs) / 1000L).toInt()
+            onProgress(0.92f, "Finalizing MP4 container...", 2, elapsedMux)
             if (hasMixedAudio && audioFile.exists() && audioFile.length() > 100L) {
                 muxVideoAndAudio(videoOnlyFile, audioFile, finalTempFile)
             } else {
@@ -163,14 +183,15 @@ object VideoExportEngine {
             }
 
             // 5. Save cleanly to Gallery via MediaStore (Android 10+) or FileProvider (API 24-28)
-            onProgress(0.97f, "Saving video to Gallery...")
+            val elapsedSave = ((System.currentTimeMillis() - exportStartWallMs) / 1000L).toInt()
+            onProgress(0.97f, "Saving video to Gallery...", 1, elapsedSave)
             val outputUri = saveToGalleryOrCache(context, finalTempFile, fileName)
             val sizeBytes = finalTempFile.length()
 
             videoOnlyFile.delete()
             audioFile.delete()
 
-            onProgress(1f, "Done!")
+            onProgress(1f, "Done!", 0, ((System.currentTimeMillis() - exportStartWallMs) / 1000L).toInt())
             ExportState.Success(
                 outputUriString = outputUri.toString(),
                 fileName = fileName,
@@ -293,6 +314,11 @@ object VideoExportEngine {
         private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
         private var programId = 0
         private var textureId = 0
+        private var posLoc = -1
+        private var texLoc = -1
+        private var textureInitialized = false
+        private var texWidth = 0
+        private var texHeight = 0
         private val vertexBuffer: FloatBuffer
         private val texBuffer: FloatBuffer
 
@@ -344,6 +370,9 @@ object VideoExportEngine {
                 GLES20.glAttachShader(it, fs)
                 GLES20.glLinkProgram(it)
             }
+            posLoc = GLES20.glGetAttribLocation(programId, "aPos")
+            texLoc = GLES20.glGetAttribLocation(programId, "aTex")
+
             val texIds = IntArray(1)
             GLES20.glGenTextures(1, texIds, 0)
             textureId = texIds[0]
@@ -352,6 +381,14 @@ object VideoExportEngine {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+            GLES20.glViewport(0, 0, width, height)
+            GLES20.glUseProgram(programId)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, vertexBuffer)
+            GLES20.glEnableVertexAttribArray(texLoc)
+            GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 0, texBuffer)
         }
 
         private fun compileShader(type: Int, src: String): Int {
@@ -362,22 +399,16 @@ object VideoExportEngine {
         }
 
         fun drawBitmap(bmp: Bitmap, presentationTimeNs: Long) {
-            EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
-            GLES20.glViewport(0, 0, width, height)
-            GLES20.glClearColor(0f, 0f, 0f, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-
-            GLES20.glUseProgram(programId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-
-            val posLoc = GLES20.glGetAttribLocation(programId, "aPos")
-            val texLoc = GLES20.glGetAttribLocation(programId, "aTex")
-            GLES20.glEnableVertexAttribArray(posLoc)
-            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, vertexBuffer)
-            GLES20.glEnableVertexAttribArray(texLoc)
-            GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 0, texBuffer)
+            if (!textureInitialized || texWidth != bmp.width || texHeight != bmp.height) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                texWidth = bmp.width
+                texHeight = bmp.height
+                textureInitialized = true
+            } else {
+                // Fast in-place texture upload avoids GPU memory reallocation every frame
+                GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bmp)
+            }
 
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 

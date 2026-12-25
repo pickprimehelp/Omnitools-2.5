@@ -20,13 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
@@ -58,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.ChromaKeyProcessor
 import com.example.model.AudioTrack
 import com.example.model.ChromaKeySettings
+import com.example.model.EffectLayer
+import com.example.model.EffectType
 import com.example.model.OverlayLayer
 import com.example.model.TextAnimation
 import com.example.model.TextFontStyle
@@ -798,3 +804,152 @@ fun VoiceoverPanel(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+@Composable
+fun EffectEditPanel(
+    effect: EffectLayer?,
+    onUpdateEffect: ((EffectLayer) -> EffectLayer) -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("effect_edit_panel")
+    ) {
+        PanelHeader("FX Effect Layer", accent = Color(0xFF7C4DFF), onClose = onClose)
+        if (effect == null) {
+            Text("Select an FX layer on the timeline.", style = MaterialTheme.typography.bodySmall, color = StudioTextSecondary)
+            return@Column
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EffectType.entries.forEach { t ->
+                FilterChip(
+                    selected = effect.type == t,
+                    onClick = { onUpdateEffect { it.copy(type = t) } },
+                    leadingIcon = { Icon(Icons.Rounded.BlurOn, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(t.label, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF7C4DFF).copy(alpha = 0.35f),
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        LabeledSlider(
+            label = "Intensity",
+            valueText = "${(effect.intensity * 100).toInt()}%",
+            value = effect.intensity,
+            range = 0.15f..1f,
+            accent = Color(0xFFB388FF),
+            onValueChange = { v -> onUpdateEffect { it.copy(intensity = v) } }
+        )
+        if (effect.type == EffectType.BLUR || effect.type == EffectType.PIXELATE || effect.type == EffectType.WARM_GLOW) {
+            LabeledSlider(
+                label = "Area Size",
+                valueText = "${(effect.widthFrac * 100).toInt()}%",
+                value = effect.widthFrac,
+                range = 0.2f..1f,
+                accent = ChromaTeal,
+                onValueChange = { v -> onUpdateEffect { it.copy(widthFrac = v, heightFrac = (v * 0.72f).coerceIn(0.18f, 1f)) } }
+            )
+        }
+        Text(
+            "Tip: Drag or pinch directly on the preview to position the FX box.",
+            style = MaterialTheme.typography.labelSmall,
+            color = StudioTextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+fun HandwritingPanel(
+    colorHex: Int,
+    brushWidth: Float,
+    strokeCount: Int,
+    onBrushChange: (colorHex: Int?, width: Float?) -> Unit,
+    onUndoStroke: () -> Unit,
+    onClearAll: () -> Unit,
+    onClose: () -> Unit
+) {
+    val swatches = listOf(
+        0xFFFF403A.toInt(),
+        0xFFFFD600.toInt(),
+        0xFF00E5B8.toInt(),
+        0xFF38BDF8.toInt(),
+        0xFFFFFFFF.toInt(),
+        0xFF000000.toInt(),
+        0xFFCE93D8.toInt()
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("handwriting_panel")
+    ) {
+        PanelHeader(
+            title = "Handwriting ($strokeCount strokes)",
+            accent = Color(0xFFFF8A65),
+            onClose = onClose,
+            trailing = {
+                IconButton(onClick = onUndoStroke, enabled = strokeCount > 0) {
+                    Icon(
+                        Icons.Rounded.Undo,
+                        contentDescription = "Undo stroke",
+                        tint = if (strokeCount > 0) Color.White else StudioTextSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onClearAll, enabled = strokeCount > 0) {
+                    Icon(
+                        Icons.Rounded.DeleteSweep,
+                        contentDescription = "Clear drawings",
+                        tint = if (strokeCount > 0) CinemaCrimson else StudioTextSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        )
+        Text("Draw directly on the preview monitor with your finger.", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Brush, contentDescription = null, tint = Color(colorHex), modifier = Modifier.size(20.dp))
+            swatches.forEach { col ->
+                val selected = col == colorHex
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(col))
+                        .border(if (selected) 3.dp else 1.dp, if (selected) Color.White else StudioBorder, CircleShape)
+                        .clickable { onBrushChange(col, null) }
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        LabeledSlider(
+            label = "Brush Thickness",
+            valueText = "${brushWidth.toInt()} px",
+            value = brushWidth,
+            range = 4f..36f,
+            accent = Color(0xFFFF8A65),
+            onValueChange = { w -> onBrushChange(null, w) }
+        )
+        Spacer(Modifier.height(4.dp))
+    }
+}
+

@@ -7,6 +7,10 @@ import android.provider.OpenableColumns
 import com.example.model.AspectRatioMode
 import com.example.model.AudioTrack
 import com.example.model.ChromaKeySettings
+import com.example.model.DrawPoint
+import com.example.model.EffectLayer
+import com.example.model.EffectType
+import com.example.model.HandwritingStroke
 import com.example.model.MediaKind
 import com.example.model.OverlayLayer
 import com.example.model.StickerLayer
@@ -107,6 +111,8 @@ class ProjectRepository(private val context: Context) {
         put("thumbnailPath", p.thumbnailPath ?: JSONObject.NULL)
         put("mainClips", JSONArray().apply { p.mainClips.forEach { put(clipToJson(it)) } })
         put("overlays", JSONArray().apply { p.overlays.forEach { put(overlayToJson(it)) } })
+        put("effects", JSONArray().apply { p.effects.forEach { put(effectToJson(it)) } })
+        put("handwriting", JSONArray().apply { p.handwriting.forEach { put(strokeToJson(it)) } })
         put("textLayers", JSONArray().apply { p.textLayers.forEach { put(textToJson(it)) } })
         put("stickers", JSONArray().apply { p.stickers.forEach { put(stickerToJson(it)) } })
         put("audioTracks", JSONArray().apply { p.audioTracks.forEach { put(audioToJson(it)) } })
@@ -162,6 +168,31 @@ class ProjectRepository(private val context: Context) {
         put("chromaSpill", o.chromaKey.spillSuppression.toDouble())
     }
 
+    private fun effectToJson(e: EffectLayer): JSONObject = JSONObject().apply {
+        put("id", e.id)
+        put("type", e.type.name)
+        put("startMs", e.startMs)
+        put("endMs", e.endMs)
+        put("intensity", e.intensity.toDouble())
+        put("x", e.x.toDouble())
+        put("y", e.y.toDouble())
+        put("widthFrac", e.widthFrac.toDouble())
+        put("heightFrac", e.heightFrac.toDouble())
+    }
+
+    private fun strokeToJson(s: HandwritingStroke): JSONObject = JSONObject().apply {
+        put("id", s.id)
+        put("colorHex", s.colorHex)
+        put("brushWidth", s.brushWidth.toDouble())
+        put("startMs", s.startMs)
+        put("endMs", s.endMs)
+        put("points", JSONArray().apply {
+            s.points.forEach { pt ->
+                put(JSONArray().put(pt.x.toDouble()).put(pt.y.toDouble()))
+            }
+        })
+    }
+
     private fun textToJson(t: TextLayer): JSONObject = JSONObject().apply {
         put("id", t.id)
         put("text", t.text)
@@ -214,6 +245,12 @@ class ProjectRepository(private val context: Context) {
         val overlays = j.optJSONArray("overlays")?.let { arr ->
             (0 until arr.length()).mapNotNull { parseOverlay(arr.getJSONObject(it)) }
         } ?: emptyList()
+        val effects = j.optJSONArray("effects")?.let { arr ->
+            (0 until arr.length()).mapNotNull { parseEffect(arr.getJSONObject(it)) }
+        } ?: emptyList()
+        val handwriting = j.optJSONArray("handwriting")?.let { arr ->
+            (0 until arr.length()).mapNotNull { parseStroke(arr.getJSONObject(it)) }
+        } ?: emptyList()
         val textLayers = j.optJSONArray("textLayers")?.let { arr ->
             (0 until arr.length()).mapNotNull { parseText(arr.getJSONObject(it)) }
         } ?: emptyList()
@@ -231,10 +268,12 @@ class ProjectRepository(private val context: Context) {
             updatedAt = j.optLong("updatedAt", System.currentTimeMillis()),
             mainClips = mainClips,
             overlays = overlays,
+            effects = effects,
+            handwriting = handwriting,
             textLayers = textLayers,
             stickers = stickers,
             audioTracks = audioTracks,
-            thumbnailPath = if (j.isNull("thumbnailPath")) null else j.optString("thumbnailPath", null)
+            thumbnailPath = if (j.isNull("thumbnailPath")) null else j.optString("thumbnailPath").takeIf { it.isNotBlank() }
         )
     }.getOrNull()
 
@@ -291,6 +330,38 @@ class ProjectRepository(private val context: Context) {
                 smoothness = j.optDouble("chromaSmoothness", 0.16).toFloat(),
                 spillSuppression = j.optDouble("chromaSpill", 0.45).toFloat()
             )
+        )
+    }.getOrNull()
+
+    private fun parseEffect(j: JSONObject): EffectLayer? = runCatching {
+        EffectLayer(
+            id = j.getString("id"),
+            type = enumOrDefault(j.optString("type"), EffectType.BLUR),
+            startMs = j.optLong("startMs", 0L),
+            endMs = j.optLong("endMs", 4000L),
+            intensity = j.optDouble("intensity", 0.6).toFloat(),
+            x = j.optDouble("x", 0.5).toFloat(),
+            y = j.optDouble("y", 0.5).toFloat(),
+            widthFrac = j.optDouble("widthFrac", 0.55).toFloat(),
+            heightFrac = j.optDouble("heightFrac", 0.35).toFloat()
+        )
+    }.getOrNull()
+
+    private fun parseStroke(j: JSONObject): HandwritingStroke? = runCatching {
+        val ptsArr = j.optJSONArray("points")
+        val pts = if (ptsArr != null) {
+            (0 until ptsArr.length()).mapNotNull { i ->
+                val pair = ptsArr.optJSONArray(i) ?: return@mapNotNull null
+                if (pair.length() >= 2) DrawPoint(pair.optDouble(0).toFloat(), pair.optDouble(1).toFloat()) else null
+            }
+        } else emptyList()
+        HandwritingStroke(
+            id = j.getString("id"),
+            colorHex = j.optInt("colorHex", 0xFFFF403A.toInt()),
+            brushWidth = j.optDouble("brushWidth", 10.0).toFloat(),
+            points = pts,
+            startMs = j.optLong("startMs", 0L),
+            endMs = j.optLong("endMs", 4000L)
         )
     }.getOrNull()
 
