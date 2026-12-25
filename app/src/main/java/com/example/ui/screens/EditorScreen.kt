@@ -84,6 +84,7 @@ import com.example.ui.components.HandwritingPanel
 import com.example.ui.components.KineMediaWheel
 import com.example.ui.components.KinePropertiesGrid
 import com.example.ui.components.MultiTrackTimeline
+import com.example.ui.components.MusicLibraryPanel
 import com.example.ui.components.OverlayPropsPanel
 import com.example.ui.components.PanZoomPanel
 import com.example.ui.components.SpeedPanel
@@ -123,7 +124,10 @@ fun EditorScreen(
 
     BackHandler {
         when {
-            state.activePanel != EditorPanel.NONE -> viewModel.closePanel()
+            state.activePanel != EditorPanel.NONE -> {
+                if (state.activePanel == EditorPanel.MUSIC_LIBRARY) viewModel.stopMusicPreview()
+                viewModel.closePanel()
+            }
             showLayerMenu -> showLayerMenu = false
             state.selectedItem !is SelectedTrackItem.None -> viewModel.selectItem(SelectedTrackItem.None)
             else -> viewModel.goHome()
@@ -296,14 +300,19 @@ fun EditorScreen(
                         project = project,
                         previewBitmap = state.previewBitmap,
                         selectedItem = state.selectedItem,
+                        currentTimeMs = state.currentTimeMs,
+                        isPlaying = state.isPlaying,
                         isImporting = state.isImportingMedia,
                         isDrawingMode = isDrawingMode,
                         drawingColorHex = state.drawingColorHex,
                         drawingBrushWidth = state.drawingBrushWidth,
                         activeStrokePoints = state.activeStrokePoints,
                         onAddMedia = openMainPicker,
+                        onSelectLayer = { viewModel.selectItem(it) },
+                        onDeleteSelectedLayer = { viewModel.deleteSelectedItem() },
                         onDragLayer = viewModel::moveSelectedLayerOnCanvas,
                         onTransformLayer = viewModel::scaleSelectedLayerOnCanvas,
+                        onGestureEnd = { viewModel.finishLayerCanvasGesture() },
                         onDrawStart = viewModel::startHandwritingStroke,
                         onDrawPoint = viewModel::appendHandwritingPoint,
                         onDrawEnd = viewModel::finishHandwritingStroke,
@@ -385,7 +394,7 @@ fun EditorScreen(
                                 wheelSize = 166.dp,
                                 onMediaClick = openMainPicker,
                                 onLayerClick = { showLayerMenu = !showLayerMenu },
-                                onAudioClick = { showLayerMenu = false; audioPicker.launch("audio/*") },
+                                onAudioClick = { showLayerMenu = false; viewModel.setActivePanel(EditorPanel.MUSIC_LIBRARY) },
                                 onRecClick = triggerRec,
                                 onCenterPlayClick = {
                                     if (state.isRecordingVoice) viewModel.stopVoiceRecording()
@@ -515,14 +524,19 @@ fun EditorScreen(
                         project = project,
                         previewBitmap = state.previewBitmap,
                         selectedItem = state.selectedItem,
+                        currentTimeMs = state.currentTimeMs,
+                        isPlaying = state.isPlaying,
                         isImporting = state.isImportingMedia,
                         isDrawingMode = isDrawingMode,
                         drawingColorHex = state.drawingColorHex,
                         drawingBrushWidth = state.drawingBrushWidth,
                         activeStrokePoints = state.activeStrokePoints,
                         onAddMedia = openMainPicker,
+                        onSelectLayer = { viewModel.selectItem(it) },
+                        onDeleteSelectedLayer = { viewModel.deleteSelectedItem() },
                         onDragLayer = viewModel::moveSelectedLayerOnCanvas,
                         onTransformLayer = viewModel::scaleSelectedLayerOnCanvas,
+                        onGestureEnd = { viewModel.finishLayerCanvasGesture() },
                         onDrawStart = viewModel::startHandwritingStroke,
                         onDrawPoint = viewModel::appendHandwritingPoint,
                         onDrawEnd = viewModel::finishHandwritingStroke,
@@ -642,7 +656,7 @@ fun EditorScreen(
                             wheelSize = 162.dp,
                             onMediaClick = openMainPicker,
                             onLayerClick = { showLayerMenu = !showLayerMenu },
-                            onAudioClick = { showLayerMenu = false; audioPicker.launch("audio/*") },
+                            onAudioClick = { showLayerMenu = false; viewModel.setActivePanel(EditorPanel.MUSIC_LIBRARY) },
                             onRecClick = triggerRec,
                             onCenterPlayClick = {
                                 if (state.isRecordingVoice) viewModel.stopVoiceRecording()
@@ -739,12 +753,17 @@ fun EditorScreen(
                             overlay = selectedOverlay,
                             onOpenChromaKey = { viewModel.setActivePanel(EditorPanel.CHROMA_KEY) },
                             onUpdateOverlay = { fn -> viewModel.updateSelectedOverlay(false, fn) },
-                            onClose = viewModel::closePanel
+                            onClose = viewModel::closePanel,
+                            onOpenBlendMode = { viewModel.setActivePanel(EditorPanel.BLEND_MODE) },
+                            onAddKeyframe = viewModel::addKeyframeForSelectedLayer,
+                            onClearKeyframes = viewModel::clearKeyframesForSelectedLayer
                         )
                         EditorPanel.TEXT_EDIT -> TextEditorPanel(
                             layer = selectedText,
                             onUpdateText = viewModel::updateSelectedText,
-                            onClose = viewModel::closePanel
+                            onClose = viewModel::closePanel,
+                            onAddKeyframe = viewModel::addKeyframeForSelectedLayer,
+                            onClearKeyframes = viewModel::clearKeyframesForSelectedLayer
                         )
                         EditorPanel.STICKER_PICK -> StickerPickerPanel(
                             onPickSticker = viewModel::addSticker,
@@ -792,6 +811,20 @@ fun EditorScreen(
                             onUpdateClip = { fn -> viewModel.updateSelectedMainClip(false, fn) },
                             onClose = viewModel::closePanel
                         )
+                        EditorPanel.MUSIC_LIBRARY -> MusicLibraryPanel(
+                            previewingId = state.previewingMusicId,
+                            busyId = state.busyMusicId,
+                            onTogglePreview = viewModel::togglePreviewRoyaltyFreeTrack,
+                            onAddTrack = viewModel::addRoyaltyFreeTrack,
+                            onPickDeviceAudio = {
+                                viewModel.stopMusicPreview()
+                                audioPicker.launch("audio/*")
+                            },
+                            onClose = {
+                                viewModel.stopMusicPreview()
+                                viewModel.closePanel()
+                            }
+                        )
                         EditorPanel.NONE -> Unit
                     }
                 }
@@ -817,6 +850,7 @@ fun EditorScreen(
                 onTrimClip = { clipId, isStart, deltaMs ->
                     viewModel.trimMainClipByHandle(clipId, isStart, deltaMs)
                 },
+                onTrimLayer = viewModel::trimLayerByHandle,
                 onAddMainMedia = openMainPicker,
                 modifier = Modifier
                     .fillMaxWidth()

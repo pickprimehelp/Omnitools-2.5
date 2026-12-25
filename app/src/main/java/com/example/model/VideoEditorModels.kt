@@ -336,7 +336,8 @@ enum class EditorPanel {
     HANDWRITING,
     BLEND_MODE,
     PAN_ZOOM,
-    STICKER_EDIT
+    STICKER_EDIT,
+    MUSIC_LIBRARY
 }
 
 fun formatTimecode(ms: Long): String {

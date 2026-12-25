@@ -11,6 +11,8 @@ import com.example.analytics.AnalyticsLogger
 import com.example.data.ProjectRepository
 import com.example.engine.FrameCompositor
 import com.example.engine.MediaInspector
+import com.example.engine.RoyaltyFreeMusicLibrary
+import com.example.engine.RoyaltyFreeTrack
 import com.example.engine.VideoExportEngine
 import com.example.engine.VideoReverseEngine
 import com.example.engine.VoiceoverRecorder
@@ -77,6 +79,8 @@ data class StudioUiState(
     val isReversing: Boolean = false,
     val reverseProgress: Float = 0f,
     val reverseStage: String = "",
+    val previewingMusicId: String? = null,
+    val busyMusicId: String? = null,
     val statusMessage: String? = null
 )
 
@@ -100,6 +104,8 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
 
     private var previewCompositor: FrameCompositor? = null
     private val activeAudioPlayers = HashMap<String, MediaPlayer>()
+    private var musicPreviewPlayer: MediaPlayer? = null
+    private var lastThrottledRenderWallMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -110,6 +116,8 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         stopPlayback()
+        stopMusicPreview()
+        reverseJob?.cancel()
         voiceRecorder.cancel()
         releaseAudioPlayers()
         previewCompositor?.release()
@@ -342,6 +350,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     // ---------- Selection & Inspector ----------
 
     fun selectItem(item: SelectedTrackItem, openPanel: EditorPanel? = null) {
+        val prev = _uiState.value.selectedItem
         _uiState.update {
             it.copy(
                 selectedItem = item,
@@ -357,13 +366,23 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 }
             )
         }
+        if (prev is SelectedTrackItem.Sticker || item is SelectedTrackItem.Sticker) {
+            requestPreviewFrame()
+        }
     }
 
     fun setActivePanel(panel: EditorPanel) {
-        _uiState.update { it.copy(activePanel = if (it.activePanel == panel) EditorPanel.NONE else panel) }
+        val next = if (_uiState.value.activePanel == panel) EditorPanel.NONE else panel
+        if (_uiState.value.activePanel == EditorPanel.MUSIC_LIBRARY && next != EditorPanel.MUSIC_LIBRARY) {
+            stopMusicPreview()
+        }
+        _uiState.update { it.copy(activePanel = next) }
     }
 
     fun closePanel() {
+        if (_uiState.value.activePanel == EditorPanel.MUSIC_LIBRARY) {
+            stopMusicPreview()
+        }
         _uiState.update { it.copy(activePanel = EditorPanel.NONE) }
     }
 
@@ -466,6 +485,86 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             showToastStatus("Audio track added")
+        }
+    }
+
+    // ---------- Royalty-Free Music & SFX Library ----------
+
+    fun togglePreviewRoyaltyFreeTrack(track: RoyaltyFreeTrack) {
+        if (_uiState.value.previewingMusicId == track.id) {
+            stopMusicPreview()
+            return
+        }
+        stopPlayback()
+        stopMusicPreview()
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyMusicId = track.id) }
+            val result = runCatching { RoyaltyFreeMusicLibrary.getOrGenerateTrackFile(appContext, track) }
+            _uiState.update { it.copy(busyMusicId = null) }
+            val file = result.getOrNull() ?: run {
+                showToastStatus("Could not preview track")
+                return@launch
+            }
+            runCatching {
+                val mp = MediaPlayer().apply {
+                    setDataSource(file.absolutePath)
+                    setOnCompletionListener {
+                        stopMusicPreview()
+                    }
+                    prepare()
+                    start()
+                }
+                musicPreviewPlayer = mp
+                _uiState.update { it.copy(previewingMusicId = track.id) }
+            }.onFailure {
+                showToastStatus("Audio preview failed")
+            }
+        }
+    }
+
+    fun stopMusicPreview() {
+        runCatching { musicPreviewPlayer?.stop() }
+        runCatching { musicPreviewPlayer?.release() }
+        musicPreviewPlayer = null
+        _uiState.update { it.copy(previewingMusicId = null) }
+    }
+
+    fun addRoyaltyFreeTrack(track: RoyaltyFreeTrack) {
+        stopMusicPreview()
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyMusicId = track.id) }
+            val result = runCatching { RoyaltyFreeMusicLibrary.getOrGenerateTrackFile(appContext, track) }
+            _uiState.update { it.copy(busyMusicId = null) }
+            val file = result.getOrNull() ?: run {
+                showToastStatus("Could not add music track")
+                return@launch
+            }
+            val uriStr = RoyaltyFreeMusicLibrary.uriForFile(file)
+            val durMs = MediaInspector.inspectAudioDurationMs(appContext, uriStr)
+                .coerceAtLeast(if (track.isSfx) 500L else 2000L)
+            val startAt = _uiState.value.currentTimeMs
+            val projMain = _uiState.value.activeProject?.mainDurationMs ?: 0L
+            val targetDur = if (!track.isSfx && projMain > 1500L) {
+                durMs.coerceAtMost(projMain)
+            } else durMs
+            val audioTrack = AudioTrack(
+                uriString = uriStr,
+                label = if (track.isSfx) "SFX: ${track.title}" else track.title,
+                isVoiceover = false,
+                startMs = startAt,
+                endMs = startAt + targetDur.coerceAtLeast(500L),
+                sourceStartMs = 0L,
+                sourceDurationMs = durMs,
+                volume = if (track.isSfx) 0.95f else 0.65f
+            )
+            updateProject { p -> p.copy(audioTracks = p.audioTracks + audioTrack) }
+            _uiState.update {
+                it.copy(
+                    selectedItem = SelectedTrackItem.Audio(audioTrack.id),
+                    activePanel = EditorPanel.VOLUME
+                )
+            }
+            showToastStatus("Added '${track.title}' to timeline!")
         }
     }
 
@@ -780,86 +879,160 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         showToastStatus("Handwriting cleared")
     }
 
+    private fun updateKeyframesIfPresent(
+        keyframes: List<LayerKeyframe>,
+        localOffsetMs: Long,
+        newX: Float,
+        newY: Float,
+        newScale: Float,
+        newRot: Float
+    ): List<LayerKeyframe> {
+        if (keyframes.isEmpty()) return keyframes
+        val nearIdx = keyframes.indexOfFirst { kotlin.math.abs(it.offsetMs - localOffsetMs) < 350L }
+        val kf = LayerKeyframe(localOffsetMs, newX, newY, newScale, newRot)
+        return if (nearIdx >= 0) {
+            keyframes.toMutableList().apply { this[nearIdx] = kf }.sortedBy { it.offsetMs }
+        } else {
+            (keyframes + kf).sortedBy { it.offsetMs }
+        }
+    }
+
+    private fun schedulePreviewFrameThrottled() {
+        val now = System.currentTimeMillis()
+        if (now - lastThrottledRenderWallMs >= 65L) {
+            lastThrottledRenderWallMs = now
+            requestPreviewFrame()
+        }
+    }
+
     fun moveSelectedLayerOnCanvas(dxFraction: Float, dyFraction: Float) {
         val sel = _uiState.value.selectedItem
-        updateProject(recordUndo = false) { p ->
-            when (sel) {
-                is SelectedTrackItem.Overlay -> p.copy(
-                    overlays = p.overlays.map {
-                        if (it.id == sel.id) it.copy(
-                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
-                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
-                        ) else it
+        val t = _uiState.value.currentTimeMs
+        val current = _uiState.value.activeProject ?: return
+        val next = when (sel) {
+            is SelectedTrackItem.Overlay -> current.copy(
+                overlays = current.overlays.map {
+                    if (it.id != sel.id) it else {
+                        val nx = (it.x + dxFraction).coerceIn(0.04f, 0.96f)
+                        val ny = (it.y + dyFraction).coerceIn(0.04f, 0.96f)
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            x = nx, y = ny,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, nx, ny, it.scale, it.rotationDeg)
+                        )
                     }
-                )
-                is SelectedTrackItem.Effect -> p.copy(
-                    effects = p.effects.map {
-                        if (it.id == sel.id) it.copy(
-                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
-                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
-                        ) else it
+                }
+            )
+            is SelectedTrackItem.Effect -> current.copy(
+                effects = current.effects.map {
+                    if (it.id != sel.id) it else it.copy(
+                        x = (it.x + dxFraction).coerceIn(0.04f, 0.96f),
+                        y = (it.y + dyFraction).coerceIn(0.04f, 0.96f)
+                    )
+                }
+            )
+            is SelectedTrackItem.Text -> current.copy(
+                textLayers = current.textLayers.map {
+                    if (it.id != sel.id) it else {
+                        val nx = (it.x + dxFraction).coerceIn(0.04f, 0.96f)
+                        val ny = (it.y + dyFraction).coerceIn(0.04f, 0.96f)
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            x = nx, y = ny,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, nx, ny, it.scale, it.rotationDeg)
+                        )
                     }
-                )
-                is SelectedTrackItem.Text -> p.copy(
-                    textLayers = p.textLayers.map {
-                        if (it.id == sel.id) it.copy(
-                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
-                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
-                        ) else it
+                }
+            )
+            is SelectedTrackItem.Sticker -> current.copy(
+                stickers = current.stickers.map {
+                    if (it.id != sel.id) it else {
+                        val nx = (it.x + dxFraction).coerceIn(0.04f, 0.96f)
+                        val ny = (it.y + dyFraction).coerceIn(0.04f, 0.96f)
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            x = nx, y = ny,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, nx, ny, it.scale, it.rotationDeg)
+                        )
                     }
-                )
-                is SelectedTrackItem.Sticker -> p.copy(
-                    stickers = p.stickers.map {
-                        if (it.id == sel.id) it.copy(
-                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
-                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
-                        ) else it
-                    }
-                )
-                else -> p
-            }
+                }
+            )
+            else -> return
+        }
+        val list = _uiState.value.projects.map { if (it.id == next.id) next else it }
+        _uiState.update { it.copy(activeProject = next, projects = list) }
+        persistProjectsSoon(list)
+        // Stickers render directly in Compose at 60fps while selected — skip expensive video re-decode!
+        if (sel !is SelectedTrackItem.Sticker) {
+            schedulePreviewFrameThrottled()
         }
     }
 
     fun scaleSelectedLayerOnCanvas(zoomMul: Float, rotDelta: Float) {
         val sel = _uiState.value.selectedItem
-        updateProject(recordUndo = false) { p ->
-            when (sel) {
-                is SelectedTrackItem.Overlay -> p.copy(
-                    overlays = p.overlays.map {
-                        if (it.id == sel.id) it.copy(
-                            scale = (it.scale * zoomMul).coerceIn(0.18f, 1.45f),
-                            rotationDeg = it.rotationDeg + rotDelta
-                        ) else it
+        val t = _uiState.value.currentTimeMs
+        val current = _uiState.value.activeProject ?: return
+        val next = when (sel) {
+            is SelectedTrackItem.Overlay -> current.copy(
+                overlays = current.overlays.map {
+                    if (it.id != sel.id) it else {
+                        val ns = (it.scale * zoomMul).coerceIn(0.15f, 1.85f)
+                        val nr = it.rotationDeg + rotDelta
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            scale = ns, rotationDeg = nr,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, it.x, it.y, ns, nr)
+                        )
                     }
-                )
-                is SelectedTrackItem.Effect -> p.copy(
-                    effects = p.effects.map {
-                        if (it.id == sel.id) it.copy(
-                            widthFrac = (it.widthFrac * zoomMul).coerceIn(0.15f, 1f),
-                            heightFrac = (it.heightFrac * zoomMul).coerceIn(0.15f, 1f)
-                        ) else it
+                }
+            )
+            is SelectedTrackItem.Effect -> current.copy(
+                effects = current.effects.map {
+                    if (it.id != sel.id) it else it.copy(
+                        widthFrac = (it.widthFrac * zoomMul).coerceIn(0.15f, 1f),
+                        heightFrac = (it.heightFrac * zoomMul).coerceIn(0.15f, 1f)
+                    )
+                }
+            )
+            is SelectedTrackItem.Text -> current.copy(
+                textLayers = current.textLayers.map {
+                    if (it.id != sel.id) it else {
+                        val ns = (it.scale * zoomMul).coerceIn(0.35f, 3.2f)
+                        val nr = it.rotationDeg + rotDelta
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            scale = ns, rotationDeg = nr,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, it.x, it.y, ns, nr)
+                        )
                     }
-                )
-                is SelectedTrackItem.Text -> p.copy(
-                    textLayers = p.textLayers.map {
-                        if (it.id == sel.id) it.copy(
-                            scale = (it.scale * zoomMul).coerceIn(0.45f, 2.8f),
-                            rotationDeg = it.rotationDeg + rotDelta
-                        ) else it
+                }
+            )
+            is SelectedTrackItem.Sticker -> current.copy(
+                stickers = current.stickers.map {
+                    if (it.id != sel.id) it else {
+                        val ns = (it.scale * zoomMul).coerceIn(0.25f, 3.5f)
+                        val nr = it.rotationDeg + rotDelta
+                        val local = (t - it.startMs).coerceIn(0L, it.durationMs)
+                        it.copy(
+                            scale = ns, rotationDeg = nr,
+                            keyframes = updateKeyframesIfPresent(it.keyframes, local, it.x, it.y, ns, nr)
+                        )
                     }
-                )
-                is SelectedTrackItem.Sticker -> p.copy(
-                    stickers = p.stickers.map {
-                        if (it.id == sel.id) it.copy(
-                            scale = (it.scale * zoomMul).coerceIn(0.25f, 3.5f),
-                            rotationDeg = it.rotationDeg + rotDelta
-                        ) else it
-                    }
-                )
-                else -> p
-            }
+                }
+            )
+            else -> return
         }
+        val list = _uiState.value.projects.map { if (it.id == next.id) next else it }
+        _uiState.update { it.copy(activeProject = next, projects = list) }
+        persistProjectsSoon(list)
+        if (sel !is SelectedTrackItem.Sticker) {
+            schedulePreviewFrameThrottled()
+        }
+    }
+
+    fun finishLayerCanvasGesture() {
+        // Flush a crisp full-quality frame after dragging/resizing ends
+        requestPreviewFrame()
     }
 
     // ---------- Clip Editing Actions ----------
@@ -1206,6 +1379,42 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun trimLayerByHandle(item: SelectedTrackItem, isStartHandle: Boolean, deltaMs: Long) {
+        updateProject(recordUndo = false) { p ->
+            when (item) {
+                is SelectedTrackItem.Overlay -> p.copy(overlays = p.overlays.map { o ->
+                    if (o.id != item.id) o else if (isStartHandle) {
+                        o.copy(startMs = (o.startMs + deltaMs).coerceIn(0L, (o.endMs - 400L).coerceAtLeast(0L)))
+                    } else {
+                        o.copy(endMs = (o.endMs + deltaMs).coerceAtLeast(o.startMs + 400L))
+                    }
+                })
+                is SelectedTrackItem.Text -> p.copy(textLayers = p.textLayers.map { t ->
+                    if (t.id != item.id) t else if (isStartHandle) {
+                        t.copy(startMs = (t.startMs + deltaMs).coerceIn(0L, (t.endMs - 400L).coerceAtLeast(0L)))
+                    } else {
+                        t.copy(endMs = (t.endMs + deltaMs).coerceAtLeast(t.startMs + 400L))
+                    }
+                })
+                is SelectedTrackItem.Sticker -> p.copy(stickers = p.stickers.map { s ->
+                    if (s.id != item.id) s else if (isStartHandle) {
+                        s.copy(startMs = (s.startMs + deltaMs).coerceIn(0L, (s.endMs - 400L).coerceAtLeast(0L)))
+                    } else {
+                        s.copy(endMs = (s.endMs + deltaMs).coerceAtLeast(s.startMs + 400L))
+                    }
+                })
+                is SelectedTrackItem.Audio -> p.copy(audioTracks = p.audioTracks.map { a ->
+                    if (a.id != item.id) a else if (isStartHandle) {
+                        a.copy(startMs = (a.startMs + deltaMs).coerceIn(0L, (a.endMs - 400L).coerceAtLeast(0L)))
+                    } else {
+                        a.copy(endMs = (a.endMs + deltaMs).coerceAtLeast(a.startMs + 400L))
+                    }
+                })
+                else -> p
+            }
+        }
+    }
+
     private fun activeMainClipIdAt(timeMs: Long): String? {
         val p = _uiState.value.activeProject ?: return null
         var cursor = 0L
@@ -1382,6 +1591,9 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     private suspend fun renderPreviewImmediate(timeMs: Long) {
         val project = _uiState.value.activeProject ?: return
         val showWm = !_uiState.value.watermarkUnlocked
+        val activeHiddenSticker = if (!_uiState.value.isPlaying) {
+            (_uiState.value.selectedItem as? SelectedTrackItem.Sticker)?.id
+        } else null
         val bmp = withContext(Dispatchers.IO) {
             val (w, h) = when (project.aspectRatio) {
                 AspectRatioMode.PORTRAIT_9_16 -> 432 to 768
@@ -1392,7 +1604,16 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             }
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            comp.renderFrame(canvas, w, h, project, timeMs, showWatermark = showWm, backingBitmap = out)
+            comp.renderFrame(
+                canvas = canvas,
+                width = w,
+                height = h,
+                project = project,
+                timeMs = timeMs,
+                showWatermark = showWm,
+                backingBitmap = out,
+                hiddenStickerId = activeHiddenSticker
+            )
             out
         }
         _uiState.update { it.copy(previewBitmap = bmp) }

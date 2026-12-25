@@ -153,7 +153,8 @@ class FrameCompositor(
         project: VideoProject,
         timeMs: Long,
         showWatermark: Boolean,
-        backingBitmap: Bitmap? = null
+        backingBitmap: Bitmap? = null,
+        hiddenStickerId: String? = null
     ) {
         // Cinema studio background
         canvas.drawColor(Color.rgb(10, 12, 16))
@@ -270,9 +271,9 @@ class FrameCompositor(
             }
         }
 
-        // 5. Sticker Layers
+        // 5. Sticker Layers (skip actively edited sticker so Compose renders it smoothly at 60fps)
         project.stickers.forEach { sticker ->
-            if (timeMs in sticker.startMs..sticker.endMs) {
+            if (sticker.id != hiddenStickerId && timeMs in sticker.startMs..sticker.endMs) {
                 drawStickerLayer(canvas, width, height, sticker, timeMs)
             }
         }

@@ -108,6 +108,7 @@ fun MultiTrackTimeline(
     onSelectItem: (SelectedTrackItem) -> Unit,
     onOpenTransitionForClip: (String) -> Unit,
     onTrimClip: (clipId: String, isStartHandle: Boolean, deltaOutputMs: Long) -> Unit = { _, _, _ -> },
+    onTrimLayer: (SelectedTrackItem, isStartHandle: Boolean, deltaMs: Long) -> Unit = { _, _, _ -> },
     onAddMainMedia: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -237,8 +238,10 @@ fun MultiTrackTimeline(
                                 layer = layer,
                                 startX = startX,
                                 width = widthDp,
+                                pxPerSec = pxPerSec,
                                 isSelected = isSelected,
-                                onClick = { onSelectItem(SelectedTrackItem.Overlay(layer.id)) }
+                                onClick = { onSelectItem(SelectedTrackItem.Overlay(layer.id)) },
+                                onTrim = { isStart, deltaMs -> onTrimLayer(SelectedTrackItem.Overlay(layer.id), isStart, deltaMs) }
                             )
                         }
                     }
@@ -294,8 +297,10 @@ fun MultiTrackTimeline(
                                 layer = layer,
                                 startX = startX,
                                 width = widthDp,
+                                pxPerSec = pxPerSec,
                                 isSelected = isSelected,
-                                onClick = { onSelectItem(SelectedTrackItem.Text(layer.id)) }
+                                onClick = { onSelectItem(SelectedTrackItem.Text(layer.id)) },
+                                onTrim = { isStart, deltaMs -> onTrimLayer(SelectedTrackItem.Text(layer.id), isStart, deltaMs) }
                             )
                         }
                     }
@@ -313,8 +318,10 @@ fun MultiTrackTimeline(
                                 layer = layer,
                                 startX = startX,
                                 width = widthDp,
+                                pxPerSec = pxPerSec,
                                 isSelected = isSelected,
-                                onClick = { onSelectItem(SelectedTrackItem.Sticker(layer.id)) }
+                                onClick = { onSelectItem(SelectedTrackItem.Sticker(layer.id)) },
+                                onTrim = { isStart, deltaMs -> onTrimLayer(SelectedTrackItem.Sticker(layer.id), isStart, deltaMs) }
                             )
                         }
                     }
@@ -332,8 +339,10 @@ fun MultiTrackTimeline(
                                 track = track,
                                 startX = startX,
                                 width = widthDp,
+                                pxPerSec = pxPerSec,
                                 isSelected = isSelected,
-                                onClick = { onSelectItem(SelectedTrackItem.Audio(track.id)) }
+                                onClick = { onSelectItem(SelectedTrackItem.Audio(track.id)) },
+                                onTrim = { isStart, deltaMs -> onTrimLayer(SelectedTrackItem.Audio(track.id), isStart, deltaMs) }
                             )
                         }
                     }
@@ -545,11 +554,12 @@ private fun OverlayTrackChip(
     layer: OverlayLayer,
     startX: Dp,
     width: Dp,
+    pxPerSec: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTrim: (isStartHandle: Boolean, deltaMs: Long) -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = Modifier
             .offset(x = startX)
             .width(width)
@@ -562,26 +572,35 @@ private fun OverlayTrackChip(
                 shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp)
     ) {
-        Icon(
-            imageVector = if (layer.chromaKey.enabled) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
-            contentDescription = null,
-            tint = if (layer.chromaKey.enabled) Color(0xFF69F0AE) else Color.White,
-            modifier = Modifier.size(12.dp)
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = if (layer.chromaKey.enabled) "CHROMA • ${layer.label}" else layer.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        if (layer.keyframes.isNotEmpty()) {
-            Spacer(Modifier.width(3.dp))
-            Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = KineYellow)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isSelected) 14.dp else 6.dp)
+        ) {
+            Icon(
+                imageVector = if (layer.chromaKey.enabled) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                contentDescription = null,
+                tint = if (layer.chromaKey.enabled) Color(0xFF69F0AE) else Color.White,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (layer.chromaKey.enabled) "CHROMA • ${layer.label}" else layer.label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (layer.keyframes.isNotEmpty()) {
+                Spacer(Modifier.width(3.dp))
+                Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = KineYellow)
+            }
+        }
+        if (isSelected) {
+            LayerTrimHandles(key = layer.id, pxPerSec = pxPerSec, onTrim = onTrim)
         }
     }
 }
@@ -591,11 +610,12 @@ private fun TextTrackChip(
     layer: TextLayer,
     startX: Dp,
     width: Dp,
+    pxPerSec: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTrim: (isStartHandle: Boolean, deltaMs: Long) -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = Modifier
             .offset(x = startX)
             .width(width)
@@ -608,21 +628,30 @@ private fun TextTrackChip(
                 shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp)
     ) {
-        Icon(Icons.Rounded.TextFields, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = layer.text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-            color = Color.Black,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        if (layer.keyframes.isNotEmpty()) {
-            Spacer(Modifier.width(3.dp))
-            Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = CinemaCrimson)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isSelected) 14.dp else 6.dp)
+        ) {
+            Icon(Icons.Rounded.TextFields, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = layer.text,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                color = Color.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (layer.keyframes.isNotEmpty()) {
+                Spacer(Modifier.width(3.dp))
+                Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = CinemaCrimson)
+            }
+        }
+        if (isSelected) {
+            LayerTrimHandles(key = layer.id, pxPerSec = pxPerSec, onTrim = onTrim)
         }
     }
 }
@@ -632,11 +661,12 @@ private fun StickerTrackChip(
     layer: StickerLayer,
     startX: Dp,
     width: Dp,
+    pxPerSec: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTrim: (isStartHandle: Boolean, deltaMs: Long) -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = Modifier
             .offset(x = startX)
             .width(width)
@@ -649,18 +679,27 @@ private fun StickerTrackChip(
                 shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp)
     ) {
-        Icon(Icons.Rounded.EmojiEmotions, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(layer.emoji, fontSize = 11.sp)
-        if (layer.keyframes.isNotEmpty()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isSelected) 14.dp else 6.dp)
+        ) {
+            Icon(Icons.Rounded.EmojiEmotions, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text(
-                text = "◆${layer.keyframes.size}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
-                color = KineYellow
-            )
+            Text(layer.emoji, fontSize = 11.sp)
+            if (layer.keyframes.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "◆${layer.keyframes.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
+                    color = KineYellow
+                )
+            }
+        }
+        if (isSelected) {
+            LayerTrimHandles(key = layer.id, pxPerSec = pxPerSec, onTrim = onTrim)
         }
     }
 }
@@ -670,8 +709,10 @@ private fun AudioTrackChip(
     track: AudioTrack,
     startX: Dp,
     width: Dp,
+    pxPerSec: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTrim: (isStartHandle: Boolean, deltaMs: Long) -> Unit
 ) {
     val baseColor = if (track.isVoiceover) TrackVoiceCoral else TrackAudioEmerald
     Box(
@@ -705,7 +746,9 @@ private fun AudioTrackChip(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp)
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(horizontal = if (isSelected) 14.dp else 6.dp)
         ) {
             Icon(
                 imageVector = if (track.isVoiceover) Icons.Rounded.Mic else Icons.Rounded.MusicNote,
@@ -722,6 +765,55 @@ private fun AudioTrackChip(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (isSelected) {
+            LayerTrimHandles(key = track.id, pxPerSec = pxPerSec, onTrim = onTrim)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.LayerTrimHandles(
+    key: String,
+    pxPerSec: Float,
+    onTrim: (isStartHandle: Boolean, deltaMs: Long) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterStart)
+            .fillMaxHeight()
+            .width(12.dp)
+            .background(KineYellow)
+            .pointerInput(key, pxPerSec) {
+                detectHorizontalDragGestures { change, dragAmount ->
+                    change.consume()
+                    if (pxPerSec > 0f) {
+                        val deltaMs = ((dragAmount / pxPerSec) * 1000f).toLong()
+                        if (deltaMs != 0L) onTrim(true, deltaMs)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(modifier = Modifier.width(2.dp).height(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)))
+    }
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .width(12.dp)
+            .background(KineYellow)
+            .pointerInput(key, pxPerSec) {
+                detectHorizontalDragGestures { change, dragAmount ->
+                    change.consume()
+                    if (pxPerSec > 0f) {
+                        val deltaMs = ((dragAmount / pxPerSec) * 1000f).toLong()
+                        if (deltaMs != 0L) onTrim(false, deltaMs)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(modifier = Modifier.width(2.dp).height(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)))
     }
 }
 

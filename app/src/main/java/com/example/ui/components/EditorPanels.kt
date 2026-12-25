@@ -19,6 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brush
@@ -27,19 +31,20 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Undo
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,20 +56,28 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.ChromaKeyProcessor
+import com.example.engine.RoyaltyFreeMusicLibrary
+import com.example.engine.RoyaltyFreeTrack
 import com.example.model.AudioTrack
 import com.example.model.ChromaKeySettings
 import com.example.model.EffectLayer
@@ -78,9 +91,11 @@ import com.example.model.TextLayer
 import com.example.model.TransitionType
 import com.example.model.VideoClip
 import com.example.model.VideoFilterPreset
+import com.example.model.formatShortDuration
 import com.example.model.formatTimecode
 import com.example.ui.theme.ChromaTeal
 import com.example.ui.theme.CinemaCrimson
+import com.example.ui.theme.KineYellow
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioCard
 import com.example.ui.theme.StudioPanel
@@ -708,7 +723,9 @@ fun VolumePanel(
         modifier = Modifier
             .fillMaxWidth()
             .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("volume_panel")
     ) {
         PanelHeader("Audio Mixer • $label", accent = Color(0xFF34D399), onClose = onClose)
         Row(
@@ -718,7 +735,7 @@ fun VolumePanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                    imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
                     tint = if (muted) CinemaCrimson else Color(0xFF34D399)
                 )
@@ -750,6 +767,35 @@ fun VolumePanel(
                 }
             }
         )
+        if (audio != null) {
+            val maxDur = audio.sourceDurationMs.coerceAtLeast(1000L).toFloat()
+            val curDur = audio.durationMs.toFloat().coerceIn(500f, maxDur)
+            LabeledSlider(
+                label = "Duration / Trim End",
+                valueText = String.format("%.1fs", curDur / 1000f),
+                value = curDur,
+                range = 500f..maxDur.coerceAtLeast(600f),
+                accent = KineYellow,
+                onValueChange = { d -> onUpdateAudio { it.copy(endMs = it.startMs + d.toLong()) } }
+            )
+            LabeledSlider(
+                label = "Fade In",
+                valueText = String.format("%.1fs", audio.fadeInMs / 1000f),
+                value = audio.fadeInMs.toFloat().coerceIn(0f, 3000f),
+                range = 0f..3000f,
+                accent = ChromaTeal,
+                onValueChange = { f -> onUpdateAudio { it.copy(fadeInMs = f.toLong()) } }
+            )
+            LabeledSlider(
+                label = "Fade Out",
+                valueText = String.format("%.1fs", audio.fadeOutMs / 1000f),
+                value = audio.fadeOutMs.toFloat().coerceIn(0f, 3000f),
+                range = 0f..3000f,
+                accent = ChromaTeal,
+                onValueChange = { f -> onUpdateAudio { it.copy(fadeOutMs = f.toLong()) } }
+            )
+        }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -758,49 +804,10 @@ fun OverlayPropsPanel(
     overlay: OverlayLayer?,
     onOpenChromaKey: () -> Unit,
     onUpdateOverlay: ((OverlayLayer) -> OverlayLayer) -> Unit,
-    onClose: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(StudioPanel)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-    ) {
-        PanelHeader("Overlay Layer", accent = ChromaTeal, onClose = onClose)
-        if (overlay == null) {
-            Text("Select an overlay layer.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
-            return@Column
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = onOpenChromaKey,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (overlay.chromaKey.enabled) "Chroma ON" else "Chroma Key")
-            }
-            OutlinedButton(
-                onClick = { onUpdateOverlay { it.copy(flipH = !it.flipH) } },
-                modifier = Modifier.weight(0.6f)
-            ) {
-                Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Flip")
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        LabeledSlider("Opacity", "${(overlay.opacity * 100).toInt()}%", overlay.opacity, 0.1f..1f, { o -> onUpdateOverlay { it.copy(opacity = o) } })
-        LabeledSlider("Scale", "${(overlay.scale * 100).toInt()}%", overlay.scale, 0.2f..1.4f, { s -> onUpdateOverlay { it.copy(scale = s) } })
-    }
-}
-
-@Composable
-fun TextEditorPanel(
-    layer: TextLayer?,
-    onUpdateText: ((TextLayer) -> TextLayer) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenBlendMode: () -> Unit = {},
+    onAddKeyframe: () -> Unit = {},
+    onClearKeyframes: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -808,8 +815,118 @@ fun TextEditorPanel(
             .background(StudioPanel)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("overlay_props_panel")
     ) {
-        PanelHeader("Title & Text Style", accent = Color(0xFFF59E0B), onClose = onClose)
+        PanelHeader(
+            title = "Adjust Overlay",
+            accent = ChromaTeal,
+            onClose = onClose,
+            trailing = {
+                if (overlay != null) {
+                    IconButton(onClick = {
+                        onUpdateOverlay { it.copy(x = 0.5f, y = 0.5f, scale = 0.55f, rotationDeg = 0f, opacity = 1f, flipH = false) }
+                    }) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset overlay", tint = StudioTextSecondary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        )
+        if (overlay == null) {
+            Text("Select an overlay layer.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onOpenChromaKey,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                modifier = Modifier.weight(1.2f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (overlay.chromaKey.enabled) "Chroma ON" else "Chroma", maxLines = 1, fontSize = 11.sp)
+            }
+            OutlinedButton(
+                onClick = onOpenBlendMode,
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp), tint = ChromaTeal)
+                Spacer(Modifier.width(3.dp))
+                Text("Blend", maxLines = 1, fontSize = 11.sp, color = Color.White)
+            }
+            OutlinedButton(
+                onClick = { onUpdateOverlay { it.copy(flipH = !it.flipH) } },
+                modifier = Modifier.weight(0.85f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
+                Spacer(Modifier.width(3.dp))
+                Text("Flip", maxLines = 1, fontSize = 11.sp, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onAddKeyframe,
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text("Key ◆+", maxLines = 1, fontSize = 11.sp, color = KineYellow, fontWeight = FontWeight.Bold)
+            }
+            if (overlay.keyframes.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearKeyframes,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Clear ◆", maxLines = 1, fontSize = 11.sp, color = CinemaCrimson)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        LabeledSlider("Opacity", "${(overlay.opacity * 100).toInt()}%", overlay.opacity, 0.1f..1f, { o -> onUpdateOverlay { it.copy(opacity = o) } })
+        LabeledSlider("Scale", "${(overlay.scale * 100).toInt()}%", overlay.scale, 0.2f..1.8f, { s -> onUpdateOverlay { it.copy(scale = s) } })
+        LabeledSlider("Rotation", "${overlay.rotationDeg.toInt()}°", overlay.rotationDeg.coerceIn(-180f, 180f), -180f..180f, { r -> onUpdateOverlay { it.copy(rotationDeg = r) } }, accent = KineYellow)
+        LabeledSlider("Position X", "${(overlay.x * 100).toInt()}%", overlay.x.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { x -> onUpdateOverlay { it.copy(x = x) } }, accent = ChromaTeal)
+        LabeledSlider("Position Y", "${(overlay.y * 100).toInt()}%", overlay.y.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { y -> onUpdateOverlay { it.copy(y = y) } }, accent = ChromaTeal)
+        LabeledSlider(
+            label = "Duration",
+            valueText = String.format("%.1fs", overlay.durationMs / 1000f),
+            value = overlay.durationMs.toFloat().coerceIn(500f, 15000f),
+            range = 500f..15000f,
+            accent = ChromaTeal,
+            onValueChange = { d -> onUpdateOverlay { it.copy(endMs = it.startMs + d.toLong()) } }
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+fun TextEditorPanel(
+    layer: TextLayer?,
+    onUpdateText: ((TextLayer) -> TextLayer) -> Unit,
+    onClose: () -> Unit,
+    onAddKeyframe: () -> Unit = {},
+    onClearKeyframes: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("text_editor_panel")
+    ) {
+        PanelHeader(
+            title = "Title & Text Style",
+            accent = Color(0xFFF59E0B),
+            onClose = onClose,
+            trailing = {
+                if (layer != null) {
+                    IconButton(onClick = {
+                        onUpdateText { it.copy(x = 0.5f, y = 0.78f, scale = 1f, rotationDeg = 0f) }
+                    }) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Center text", tint = StudioTextSecondary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        )
         if (layer == null) {
             Text("Select a text layer on the timeline.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
             return@Column
@@ -829,6 +946,32 @@ fun TextEditorPanel(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onUpdateText { it.copy(x = 0.5f, y = 0.5f) } },
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text("Center", maxLines = 1, fontSize = 11.sp, color = Color.White)
+            }
+            OutlinedButton(
+                onClick = onAddKeyframe,
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text("Key ◆+", maxLines = 1, fontSize = 11.sp, color = KineYellow, fontWeight = FontWeight.Bold)
+            }
+            if (layer.keyframes.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearKeyframes,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Clear ◆", maxLines = 1, fontSize = 11.sp, color = CinemaCrimson)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -889,6 +1032,21 @@ fun TextEditorPanel(
                 }
             }
         }
+        Spacer(Modifier.height(4.dp))
+        LabeledSlider("Size / Scale", "${(layer.scale * 100).toInt()}%", layer.scale.coerceIn(0.35f, 3.2f), 0.35f..3.2f, { s -> onUpdateText { it.copy(scale = s) } }, accent = KineYellow)
+        LabeledSlider("Rotation", "${layer.rotationDeg.toInt()}°", layer.rotationDeg.coerceIn(-180f, 180f), -180f..180f, { r -> onUpdateText { it.copy(rotationDeg = r) } }, accent = KineYellow)
+        LabeledSlider("Outline Width", "${layer.strokeWidth.toInt()} px", layer.strokeWidth.coerceIn(0f, 14f), 0f..14f, { w -> onUpdateText { it.copy(strokeWidth = w) } }, accent = ChromaTeal)
+        LabeledSlider("Position X", "${(layer.x * 100).toInt()}%", layer.x.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { x -> onUpdateText { it.copy(x = x) } }, accent = ChromaTeal)
+        LabeledSlider("Position Y", "${(layer.y * 100).toInt()}%", layer.y.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { y -> onUpdateText { it.copy(y = y) } }, accent = ChromaTeal)
+        LabeledSlider(
+            label = "Duration",
+            valueText = String.format("%.1fs", layer.durationMs / 1000f),
+            value = layer.durationMs.toFloat().coerceIn(500f, 15000f),
+            range = 500f..15000f,
+            accent = Color(0xFFF59E0B),
+            onValueChange = { d -> onUpdateText { it.copy(endMs = it.startMs + d.toLong()) } }
+        )
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -1021,6 +1179,22 @@ fun StickerEditPanel(
             range = 0.25f..3.5f,
             accent = Color(0xFFA78BFA),
             onValueChange = { s -> onUpdateSticker { it.copy(scale = s) } }
+        )
+        LabeledSlider(
+            label = "Position X",
+            valueText = "${(sticker.x * 100).toInt()}%",
+            value = sticker.x.coerceIn(0.05f, 0.95f),
+            range = 0.05f..0.95f,
+            accent = ChromaTeal,
+            onValueChange = { x -> onUpdateSticker { it.copy(x = x) } }
+        )
+        LabeledSlider(
+            label = "Position Y",
+            valueText = "${(sticker.y * 100).toInt()}%",
+            value = sticker.y.coerceIn(0.05f, 0.95f),
+            range = 0.05f..0.95f,
+            accent = ChromaTeal,
+            onValueChange = { y -> onUpdateSticker { it.copy(y = y) } }
         )
         LabeledSlider(
             label = "Rotation",
@@ -1219,7 +1393,7 @@ fun HandwritingPanel(
             trailing = {
                 IconButton(onClick = onUndoStroke, enabled = strokeCount > 0) {
                     Icon(
-                        Icons.Rounded.Undo,
+                        Icons.AutoMirrored.Rounded.Undo,
                         contentDescription = "Undo stroke",
                         tint = if (strokeCount > 0) Color.White else StudioTextSecondary.copy(alpha = 0.35f),
                         modifier = Modifier.size(20.dp)
@@ -1372,5 +1546,171 @@ fun PanZoomPanel(
         Spacer(Modifier.height(6.dp))
     }
 }
+
+@Composable
+fun MusicLibraryPanel(
+    previewingId: String?,
+    busyId: String?,
+    onTogglePreview: (RoyaltyFreeTrack) -> Unit,
+    onAddTrack: (RoyaltyFreeTrack) -> Unit,
+    onPickDeviceAudio: () -> Unit,
+    onClose: () -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Music, 1 = SFX
+    val tracks = if (selectedTab == 0) RoyaltyFreeMusicLibrary.MUSIC_TRACKS else RoyaltyFreeMusicLibrary.SFX_TRACKS
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("music_library_panel")
+    ) {
+        PanelHeader(
+            title = "Royalty-Free Music & SFX",
+            accent = Color(0xFF34D399),
+            onClose = onClose
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                label = { Text("Music (${RoyaltyFreeMusicLibrary.MUSIC_TRACKS.size})", maxLines = 1, fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF34D399).copy(alpha = 0.25f),
+                    selectedLabelColor = Color.White
+                ),
+                modifier = Modifier.testTag("music_tab_songs")
+            )
+            FilterChip(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                label = { Text("SFX (${RoyaltyFreeMusicLibrary.SFX_TRACKS.size})", maxLines = 1, fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = KineYellow.copy(alpha = 0.22f),
+                    selectedLabelColor = KineYellow
+                ),
+                modifier = Modifier.testTag("music_tab_sfx")
+            )
+            Spacer(Modifier.weight(1f))
+            OutlinedButton(
+                onClick = onPickDeviceAudio,
+                modifier = Modifier.height(48.dp).testTag("music_pick_device_button")
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = ChromaTeal, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Device", maxLines = 1, fontSize = 11.sp, color = Color.White)
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        tracks.forEach { track ->
+            val isPreviewing = previewingId == track.id
+            val isBusy = busyId == track.id
+            val accent = Color(track.accentColorHex)
+
+            Surface(
+                color = if (isPreviewing) accent.copy(alpha = 0.14f) else StudioCard,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .border(
+                        width = 1.dp,
+                        color = if (isPreviewing) accent else StudioBorder,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .testTag("music_track_${track.id}")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onTogglePreview(track) },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("music_preview_${track.id}")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPreviewing) "Stop preview" else "Preview track",
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${track.mood} • ${formatShortDuration(track.durationSec * 1000L)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                        onClick = { onAddTrack(track) },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0E7A56),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(48.dp).testTag("music_add_${track.id}")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("Add", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "100% offline, copyright-free loops & SFX — safe for Reels & YouTube.",
+                style = MaterialTheme.typography.labelSmall,
+                color = StudioTextSecondary
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
 
 

@@ -4,7 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -34,8 +39,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -45,11 +53,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AspectRatioMode
@@ -58,16 +69,24 @@ import com.example.model.SelectedTrackItem
 import com.example.model.VideoProject
 import com.example.ui.theme.ChromaTeal
 import com.example.ui.theme.CinemaCrimson
+import com.example.ui.theme.KineYellow
 import com.example.ui.theme.StudioBg
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioCard
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioTextSecondary
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun StudioPreviewCanvas(
     project: VideoProject,
     previewBitmap: android.graphics.Bitmap?,
+    currentTimeMs: Long = 0L,
+    isPlaying: Boolean = false,
     selectedItem: SelectedTrackItem,
     isImporting: Boolean,
     isDrawingMode: Boolean = false,
@@ -75,8 +94,11 @@ fun StudioPreviewCanvas(
     drawingBrushWidth: Float = 12f,
     activeStrokePoints: List<DrawPoint> = emptyList(),
     onAddMedia: () -> Unit,
+    onSelectLayer: (SelectedTrackItem) -> Unit = {},
+    onDeleteSelectedLayer: () -> Unit = {},
     onDragLayer: (dxFraction: Float, dyFraction: Float) -> Unit,
     onTransformLayer: (zoom: Float, rotationDeg: Float) -> Unit,
+    onGestureEnd: () -> Unit = {},
     onDrawStart: (Float, Float) -> Unit = { _, _ -> },
     onDrawPoint: (Float, Float) -> Unit = { _, _ -> },
     onDrawEnd: () -> Unit = {},
@@ -88,6 +110,15 @@ fun StudioPreviewCanvas(
             selectedItem is SelectedTrackItem.Text ||
             selectedItem is SelectedTrackItem.Sticker
         )
+
+    val latestProject by rememberUpdatedState(project)
+    val latestTimeMs by rememberUpdatedState(currentTimeMs)
+    val latestDrag by rememberUpdatedState(onDragLayer)
+    val latestTransform by rememberUpdatedState(onTransformLayer)
+    val latestGestureEnd by rememberUpdatedState(onGestureEnd)
+    val latestSelect by rememberUpdatedState(onSelectLayer)
+
+    val density = LocalDensity.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -107,7 +138,7 @@ fun StudioPreviewCanvas(
                 .aspectRatio(ratio)
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = frameMod
                 .shadow(16.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(RoundedCornerShape(10.dp))
@@ -116,12 +147,12 @@ fun StudioPreviewCanvas(
                     width = if (isDrawingMode) 2.dp else 1.dp,
                     color = when {
                         isDrawingMode -> Color(drawingColorHex)
-                        canManipulateLayer -> ChromaTeal.copy(alpha = 0.7f)
+                        canManipulateLayer -> KineYellow.copy(alpha = 0.7f)
                         else -> StudioBorder
                     },
                     shape = RoundedCornerShape(10.dp)
                 )
-                .pointerInput(isDrawingMode, canManipulateLayer, selectedItem) {
+                .pointerInput(isDrawingMode) {
                     if (isDrawingMode) {
                         detectDragGestures(
                             onDragStart = { offset ->
@@ -138,16 +169,29 @@ fun StudioPreviewCanvas(
                             onDragEnd = { onDrawEnd() },
                             onDragCancel = { onDrawEnd() }
                         )
-                    } else if (canManipulateLayer) {
-                        detectTransformGestures { _, pan, zoom, rotation ->
-                            if (pan.x != 0f || pan.y != 0f) {
-                                onDragLayer(
-                                    pan.x / size.width.toFloat().coerceAtLeast(1f),
-                                    pan.y / size.height.toFloat().coerceAtLeast(1f)
-                                )
+                    } else {
+                        detectTapGestures { tap ->
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val nx = tap.x / w
+                            val ny = tap.y / h
+                            val hit = hitTestVisibleLayer(latestProject, latestTimeMs, nx, ny)
+                            if (hit != null) {
+                                latestSelect(hit)
                             }
-                            if (zoom != 1f || rotation != 0f) {
-                                onTransformLayer(zoom, rotation)
+                        }
+                    }
+                }
+                .pointerInput(isDrawingMode, canManipulateLayer) {
+                    if (!isDrawingMode && canManipulateLayer) {
+                        detectTransformGestures { _, pan, zoom, rotation ->
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            if (pan.x != 0f || pan.y != 0f) {
+                                latestDrag(pan.x / w, pan.y / h)
+                            }
+                            if (abs(zoom - 1f) > 0.002f || abs(rotation) > 0.1f) {
+                                latestTransform(zoom, rotation)
                             }
                         }
                     }
@@ -155,6 +199,10 @@ fun StudioPreviewCanvas(
                 .testTag("studio_preview_canvas"),
             contentAlignment = Alignment.Center
         ) {
+            val canvasWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val canvasHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            val minDimPx = min(canvasWidthPx, canvasHeightPx)
+
             when {
                 project.mainClips.isEmpty() -> {
                     EmptyCanvasPrompt(
@@ -186,6 +234,109 @@ fun StudioPreviewCanvas(
                             color = StudioTextSecondary
                         )
                     }
+                }
+            }
+
+            // =========================================================================
+            // LIVE 60fps INTERACTIVE BOUNDING BOX & CORNER HANDLES (KineMaster-style!)
+            // Works smoothly for Sticker (with live emoji!), Text, Overlay & FX Effect
+            // =========================================================================
+            if (!isDrawingMode && !isPlaying && project.mainClips.isNotEmpty()) {
+                when (selectedItem) {
+                    is SelectedTrackItem.Sticker -> {
+                        val sticker = project.stickers.find { it.id == selectedItem.id }
+                        if (sticker != null) {
+                            val sizePx = (minDimPx * 0.16f * sticker.scale.coerceIn(0.25f, 3.5f))
+                                .coerceIn(48f, minDimPx * 0.9f)
+                            val fontSp = with(density) { (minDimPx * 0.135f * sticker.scale.coerceIn(0.25f, 3.5f)).toSp() }
+                            InteractiveLayerBox(
+                                centerX = sticker.x * canvasWidthPx,
+                                centerY = sticker.y * canvasHeightPx,
+                                boxWidthPx = sizePx + with(density) { 18.dp.toPx() },
+                                boxHeightPx = sizePx + with(density) { 18.dp.toPx() },
+                                rotationDeg = sticker.rotationDeg,
+                                canvasWidthPx = canvasWidthPx,
+                                canvasHeightPx = canvasHeightPx,
+                                accent = KineYellow,
+                                onDragDelta = { dx, dy -> latestDrag(dx, dy) },
+                                onCornerTransform = { zoom, rot -> latestTransform(zoom, rot) },
+                                onGestureEnd = { latestGestureEnd() },
+                                onDelete = onDeleteSelectedLayer
+                            ) {
+                                Text(
+                                    text = sticker.emoji,
+                                    fontSize = fontSp,
+                                    modifier = Modifier
+                                        .alpha(sticker.opacity.coerceIn(0.1f, 1f))
+                                        .graphicsLayer {
+                                            scaleX = if (sticker.flipH) -1f else 1f
+                                        }
+                                )
+                            }
+                        }
+                    }
+                    is SelectedTrackItem.Text -> {
+                        val textLayer = project.textLayers.find { it.id == selectedItem.id }
+                        if (textLayer != null) {
+                            val estW = (canvasWidthPx * (0.42f * textLayer.scale).coerceIn(0.22f, 0.92f))
+                            val estH = (minDimPx * (0.14f * textLayer.scale).coerceIn(0.10f, 0.45f))
+                            InteractiveLayerBox(
+                                centerX = textLayer.x * canvasWidthPx,
+                                centerY = textLayer.y * canvasHeightPx,
+                                boxWidthPx = estW,
+                                boxHeightPx = estH,
+                                rotationDeg = textLayer.rotationDeg,
+                                canvasWidthPx = canvasWidthPx,
+                                canvasHeightPx = canvasHeightPx,
+                                accent = KineYellow,
+                                onDragDelta = { dx, dy -> latestDrag(dx, dy) },
+                                onCornerTransform = { zoom, rot -> latestTransform(zoom, rot) },
+                                onGestureEnd = { latestGestureEnd() },
+                                onDelete = onDeleteSelectedLayer
+                            ) {}
+                        }
+                    }
+                    is SelectedTrackItem.Overlay -> {
+                        val ov = project.overlays.find { it.id == selectedItem.id }
+                        if (ov != null) {
+                            val estW = (canvasWidthPx * ov.scale.coerceIn(0.18f, 0.98f))
+                            val estH = (estW * 0.72f).coerceIn(with(density) { 48.dp.toPx() }, canvasHeightPx * 0.95f)
+                            InteractiveLayerBox(
+                                centerX = ov.x * canvasWidthPx,
+                                centerY = ov.y * canvasHeightPx,
+                                boxWidthPx = estW,
+                                boxHeightPx = estH,
+                                rotationDeg = ov.rotationDeg,
+                                canvasWidthPx = canvasWidthPx,
+                                canvasHeightPx = canvasHeightPx,
+                                accent = ChromaTeal,
+                                onDragDelta = { dx, dy -> latestDrag(dx, dy) },
+                                onCornerTransform = { zoom, rot -> latestTransform(zoom, rot) },
+                                onGestureEnd = { latestGestureEnd() },
+                                onDelete = onDeleteSelectedLayer
+                            ) {}
+                        }
+                    }
+                    is SelectedTrackItem.Effect -> {
+                        val fx = project.effects.find { it.id == selectedItem.id }
+                        if (fx != null) {
+                            InteractiveLayerBox(
+                                centerX = fx.x * canvasWidthPx,
+                                centerY = fx.y * canvasHeightPx,
+                                boxWidthPx = canvasWidthPx * fx.widthFrac.coerceIn(0.18f, 1f),
+                                boxHeightPx = canvasHeightPx * fx.heightFrac.coerceIn(0.18f, 1f),
+                                rotationDeg = 0f,
+                                canvasWidthPx = canvasWidthPx,
+                                canvasHeightPx = canvasHeightPx,
+                                accent = Color(0xFFB388FF),
+                                onDragDelta = { dx, dy -> latestDrag(dx, dy) },
+                                onCornerTransform = { zoom, _ -> latestTransform(zoom, 0f) },
+                                onGestureEnd = { latestGestureEnd() },
+                                onDelete = onDeleteSelectedLayer
+                            ) {}
+                        }
+                    }
+                    else -> Unit
                 }
             }
 
@@ -249,12 +400,12 @@ fun StudioPreviewCanvas(
             // Layer manipulation hint chip
             if (canManipulateLayer && project.mainClips.isNotEmpty()) {
                 Surface(
-                    color = ChromaTeal.copy(alpha = 0.22f),
+                    color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .border(1.dp, ChromaTeal.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .border(1.dp, KineYellow.copy(alpha = 0.65f), RoundedCornerShape(50))
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -263,14 +414,14 @@ fun StudioPreviewCanvas(
                         Icon(
                             imageVector = Icons.Rounded.OpenWith,
                             contentDescription = null,
-                            tint = ChromaTeal,
+                            tint = KineYellow,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Drag / Pinch",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = ChromaTeal
+                            text = "Drag / ↗ Resize",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp),
+                            color = KineYellow
                         )
                     }
                 }
@@ -281,12 +432,12 @@ fun StudioPreviewCanvas(
                 project.overlays.any { it.chromaKey.enabled }
             if (hasChromaActive && project.mainClips.isNotEmpty()) {
                 Surface(
-                    color = Color(0xFF00D100).copy(alpha = 0.2f),
+                    color = Color(0xFF00D100).copy(alpha = 0.22f),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp)
-                        .border(1.dp, Color(0xFF00D100).copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .border(1.dp, Color(0xFF00D100).copy(alpha = 0.6f), RoundedCornerShape(50))
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -312,6 +463,162 @@ fun StudioPreviewCanvas(
             }
         }
     }
+}
+
+/**
+ * Iconic KineMaster interactive bounding box around the selected Sticker / Text / Overlay / FX.
+ * Supports 1-finger drag to move, 1-finger bottom-right corner handle to resize & rotate, and 1-tap delete.
+ */
+@Composable
+private fun InteractiveLayerBox(
+    centerX: Float,
+    centerY: Float,
+    boxWidthPx: Float,
+    boxHeightPx: Float,
+    rotationDeg: Float,
+    canvasWidthPx: Float,
+    canvasHeightPx: Float,
+    accent: Color,
+    onDragDelta: (dxFrac: Float, dyFrac: Float) -> Unit,
+    onCornerTransform: (zoomMul: Float, rotDeltaDeg: Float) -> Unit,
+    onGestureEnd: () -> Unit,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val widthDp = with(density) { boxWidthPx.toDp() }
+    val heightDp = with(density) { boxHeightPx.toDp() }
+    val handleSizePx = with(density) { 26.dp.toPx() }
+    val latestDrag by rememberUpdatedState(onDragDelta)
+    val latestCorner by rememberUpdatedState(onCornerTransform)
+    val latestEnd by rememberUpdatedState(onGestureEnd)
+
+    val halfW = boxWidthPx / 2f
+    val halfH = boxHeightPx / 2f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        x = (centerX - halfW).roundToInt(),
+                        y = (centerY - halfH).roundToInt()
+                    )
+                }
+                .size(width = widthDp, height = heightDp)
+                .graphicsLayer {
+                    rotationZ = rotationDeg
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = { latestEnd() },
+                        onDragCancel = { latestEnd() }
+                    ) { change, drag ->
+                        change.consume()
+                        latestDrag(drag.x / canvasWidthPx, drag.y / canvasHeightPx)
+                    }
+                }
+                .border(2.dp, accent, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+
+            // Top-left Delete Handle (✕)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = (-10).dp, y = (-10).dp)
+                    .size(26.dp)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(CinemaCrimson)
+                    .border(1.5.dp, Color.White, CircleShape)
+                    .clickable(onClick = onDelete)
+                    .testTag("layer_handle_delete"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Delete layer", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+
+            // Bottom-right Resize + Rotate Handle (KineMaster signature handle!)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 10.dp, y = 10.dp)
+                    .size(28.dp)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(accent)
+                    .border(1.5.dp, Color.Black, CircleShape)
+                    .pointerInput(Unit) {
+                        var lastDist = 0f
+                        var lastAngle = 0f
+                        detectDragGestures(
+                            onDragStart = {
+                                lastDist = hypot(halfW, halfH).coerceAtLeast(handleSizePx)
+                                lastAngle = Math.toDegrees(atan2(halfH.toDouble(), halfW.toDouble())).toFloat()
+                            },
+                            onDragEnd = { latestEnd() },
+                            onDragCancel = { latestEnd() }
+                        ) { change, drag ->
+                            change.consume()
+                            val curX = (lastDist * kotlin.math.cos(Math.toRadians(lastAngle.toDouble()))).toFloat() + drag.x
+                            val curY = (lastDist * kotlin.math.sin(Math.toRadians(lastAngle.toDouble()))).toFloat() + drag.y
+                            val newDist = hypot(curX, curY).coerceAtLeast(24f)
+                            val newAngle = Math.toDegrees(atan2(curY.toDouble(), curX.toDouble())).toFloat()
+                            val zoomMul = (newDist / lastDist.coerceAtLeast(24f)).coerceIn(0.85f, 1.18f)
+                            var rotDelta = newAngle - lastAngle
+                            if (rotDelta > 180f) rotDelta -= 360f
+                            if (rotDelta < -180f) rotDelta += 360f
+                            lastDist = newDist
+                            lastAngle = newAngle
+                            latestCorner(zoomMul, rotDelta)
+                        }
+                    }
+                    .testTag("layer_handle_resize_rotate"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.OpenInFull, contentDescription = "Resize and rotate", tint = Color.Black, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+private fun hitTestVisibleLayer(
+    project: VideoProject,
+    timeMs: Long,
+    nx: Float,
+    ny: Float
+): SelectedTrackItem? {
+    // Check top z-order first: Text -> Sticker -> Effect -> Overlay
+    project.textLayers.reversed().firstOrNull { t ->
+        timeMs in t.startMs..t.endMs &&
+            abs(nx - t.x) <= (0.24f * t.scale).coerceIn(0.14f, 0.45f) &&
+            abs(ny - t.y) <= (0.09f * t.scale).coerceIn(0.06f, 0.22f)
+    }?.let { return SelectedTrackItem.Text(it.id) }
+
+    project.stickers.reversed().firstOrNull { s ->
+        timeMs in s.startMs..s.endMs &&
+            abs(nx - s.x) <= (0.14f * s.scale).coerceIn(0.09f, 0.35f) &&
+            abs(ny - s.y) <= (0.12f * s.scale).coerceIn(0.08f, 0.30f)
+    }?.let { return SelectedTrackItem.Sticker(it.id) }
+
+    project.effects.reversed().firstOrNull { fx ->
+        timeMs in fx.startMs..fx.endMs &&
+            abs(nx - fx.x) <= fx.widthFrac / 2f &&
+            abs(ny - fx.y) <= fx.heightFrac / 2f
+    }?.let { return SelectedTrackItem.Effect(it.id) }
+
+    project.overlays.reversed().firstOrNull { ov ->
+        timeMs in ov.startMs..ov.endMs &&
+            abs(nx - ov.x) <= (ov.scale * 0.55f).coerceIn(0.12f, 0.48f) &&
+            abs(ny - ov.y) <= (ov.scale * 0.45f).coerceIn(0.12f, 0.45f)
+    }?.let { return SelectedTrackItem.Overlay(it.id) }
+
+    return null
 }
 
 @Composable
