@@ -188,6 +188,8 @@ class FrameCompositor(
                 val effectiveMainKey = if (isExport) clip.chromaKey.copy(showMask = false) else clip.chromaKey
                 if (effectiveMainKey.enabled && !effectiveMainKey.showMask) {
                     drawClipChromaBackground(canvas, width, height, clip, maxFrameDim)
+                } else if (clip.blurBackground && !clip.fitModeFill && !effectiveMainKey.enabled) {
+                    drawBlurredVideoBackground(canvas, width, height, rawBmp)
                 }
                 val bmp = if (effectiveMainKey.enabled) {
                     ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveMainKey, useReusableBuffer = isExport)
@@ -208,6 +210,26 @@ class FrameCompositor(
                     clip.transitionIn == TransitionType.ZOOM_IN -> {
                         val s = 1.25f - 0.25f * transProgress
                         drawMainClip(canvas, width, height, bmp, clip, transProgress.coerceAtLeast(0.2f), 0f, s, clipProg)
+                    }
+                    clip.transitionIn == TransitionType.WIPE_UP -> {
+                        val ease = 1f - (1f - transProgress) * (1f - transProgress)
+                        canvas.save()
+                        canvas.clipRect(0f, height * (1f - ease), width.toFloat(), height.toFloat())
+                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                        canvas.restore()
+                    }
+                    clip.transitionIn == TransitionType.FLASH_WHITE -> {
+                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                        val flashAlpha = ((1f - transProgress) * 210f).toInt().coerceIn(0, 210)
+                        if (flashAlpha > 0) {
+                            paint.reset()
+                            paint.color = Color.argb(flashAlpha, 255, 255, 255)
+                            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                        }
+                    }
+                    clip.transitionIn == TransitionType.GLITCH_ZOOM -> {
+                        val punch = 1f + (1f - transProgress) * (1f - transProgress) * 0.45f
+                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, punch, clipProg)
                     }
                     else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                 }
@@ -333,6 +355,33 @@ class FrameCompositor(
             }
         }
         canvas.drawColor(clip.chromaBgColorHex)
+    }
+
+    /**
+     * Ultra-fast blurred video backdrop (fills letterbox bars in 9:16 Shorts or 16:9 YT).
+     * Uses bilinear downscale -> cover upscale + dark veil for smooth real-time & export speed.
+     */
+    private fun drawBlurredVideoBackground(
+        canvas: Canvas,
+        cw: Int,
+        ch: Int,
+        src: Bitmap
+    ) {
+        val sw = 28
+        val sh = (sw * (src.height.toFloat() / src.width.coerceAtLeast(1).toFloat())).roundToInt().coerceIn(16, 48)
+        val tiny = Bitmap.createScaledBitmap(src, sw, sh, true)
+        val coverScale = max(cw.toFloat() / tiny.width.toFloat(), ch.toFloat() / tiny.height.toFloat())
+        drawMatrix.reset()
+        drawMatrix.postTranslate(-tiny.width / 2f, -tiny.height / 2f)
+        drawMatrix.postScale(coverScale, coverScale)
+        drawMatrix.postTranslate(cw / 2f, ch / 2f)
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
+        canvas.drawBitmap(tiny, drawMatrix, paint)
+        paint.color = Color.argb(85, 0, 0, 0)
+        canvas.drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), paint)
+        if (tiny !== src) tiny.recycle()
     }
 
     private fun drawMainClip(
@@ -742,7 +791,7 @@ class FrameCompositor(
         val margin = unit * 0.032f
 
         val bmp = watermarkBitmap?.takeIf { !it.isRecycled && watermarkKey == sizeKey } ?: run {
-            val label = "OmniTools Studio"
+            val label = "YT Video Editor"
             val textSize = (unit * 0.032f).coerceAtLeast(12f)
             val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(235, 255, 255, 255)

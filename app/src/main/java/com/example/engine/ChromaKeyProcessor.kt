@@ -180,6 +180,34 @@ object ChromaKeyProcessor {
                     0f, 0f, 0f, 1f, 0f
                 )
             )
+            VideoFilterPreset.GOLDEN -> ColorMatrix(
+                floatArrayOf(
+                    1.18f, 0.06f, 0f, 0f, 18f,
+                    0.02f, 1.06f, 0f, 0f, 8f,
+                    0f, 0f, 0.78f, 0f, -10f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            VideoFilterPreset.CYBER -> ColorMatrix(
+                floatArrayOf(
+                    0.86f, 0.05f, 0.16f, 0f, -6f,
+                    0f, 1.06f, 0.12f, 0f, 6f,
+                    0.18f, 0.04f, 1.24f, 0f, 18f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            VideoFilterPreset.DRAMATIC -> ColorMatrix().apply {
+                setSaturation(0.68f)
+                postConcat(contrastBrightnessMatrix(1.38f, -20f))
+            }
+            VideoFilterPreset.SEPIA -> ColorMatrix(
+                floatArrayOf(
+                    0.393f, 0.769f, 0.189f, 0f, 0f,
+                    0.349f, 0.686f, 0.168f, 0f, 0f,
+                    0.272f, 0.534f, 0.131f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
         }
 
         result.postConcat(presetMatrix)

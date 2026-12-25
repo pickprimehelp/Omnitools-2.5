@@ -646,6 +646,30 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun addCreatorBadge(badgeText: String, bgColorHex: Int, textColorHex: Int) {
+        val startAt = _uiState.value.currentTimeMs
+        val layer = TextLayer(
+            text = badgeText,
+            startMs = startAt,
+            endMs = startAt + 3500L,
+            x = 0.5f,
+            y = 0.82f,
+            scale = 1.05f,
+            textColorHex = textColorHex,
+            bgColorHex = bgColorHex,
+            strokeWidth = 0f,
+            fontStyle = TextFontStyle.BOLD,
+            animation = TextAnimation.POP
+        )
+        updateProject { p -> p.copy(textLayers = p.textLayers + layer) }
+        _uiState.update {
+            it.copy(
+                selectedItem = SelectedTrackItem.Text(layer.id),
+                activePanel = EditorPanel.TEXT_EDIT
+            )
+        }
+    }
+
     fun updateSelectedText(transform: (TextLayer) -> TextLayer) {
         val sel = _uiState.value.selectedItem as? SelectedTrackItem.Text ?: return
         updateProject(recordUndo = false) { p ->
@@ -1722,7 +1746,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * KineMaster-style "Capture and Save" — saves the current playhead frame as PNG to Pictures/OmniTools
+     * Capture and Save — saves the current playhead frame as PNG to Pictures/YTVideoEditor
      * (zero storage permissions on Android 10+).
      */
     fun captureCurrentFrame() {
@@ -1738,7 +1762,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 val (w, h) = project.aspectRatio.exportDimensions(com.example.model.ExportResolution.P720)
                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 comp.renderFrame(Canvas(bmp), w, h, project, t, showWatermark = !_uiState.value.watermarkUnlocked, backingBitmap = bmp)
-                val fileName = "OmniTools_Frame_${System.currentTimeMillis()}.png"
+                val fileName = "YTVideoEditor_Frame_${System.currentTimeMillis()}.png"
                 var saved = false
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val values = android.content.ContentValues().apply {
@@ -1746,7 +1770,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                         put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
                         put(
                             android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-                            "${android.os.Environment.DIRECTORY_PICTURES}/OmniTools"
+                            "${android.os.Environment.DIRECTORY_PICTURES}/YTVideoEditor"
                         )
                     }
                     val uri = appContext.contentResolver.insert(

@@ -359,7 +359,7 @@ fun ExportScreen(
                                             text = if (state.watermarkUnlocked) {
                                                 "Your video will export clean with no watermark."
                                             } else {
-                                                "Watch a short rewarded ad to remove the OmniTools Studio watermark for this export."
+                                                "Watch a short rewarded ad to remove the YT Video Editor watermark for this export."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = StudioTextSecondary

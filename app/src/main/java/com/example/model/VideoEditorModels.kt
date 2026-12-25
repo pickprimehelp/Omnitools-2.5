@@ -34,7 +34,11 @@ enum class VideoFilterPreset(val label: String) {
     VINTAGE("Vintage"),
     BW("B&W"),
     MOODY("Moody"),
-    MATTE("Matte")
+    MATTE("Matte"),
+    GOLDEN("Golden"),
+    CYBER("Cyber"),
+    DRAMATIC("Dramatic"),
+    SEPIA("Sepia")
 }
 
 enum class TransitionType(val label: String) {
@@ -42,7 +46,10 @@ enum class TransitionType(val label: String) {
     FADE("Fade Black"),
     DISSOLVE("Dissolve"),
     SLIDE_LEFT("Slide Left"),
-    ZOOM_IN("Zoom In")
+    ZOOM_IN("Zoom In"),
+    WIPE_UP("Wipe Up"),
+    FLASH_WHITE("Flash"),
+    GLITCH_ZOOM("Pop Zoom")
 }
 
 enum class OverlayBlendMode(val label: String) {
@@ -123,6 +130,7 @@ data class VideoClip(
     val offsetX: Float = 0f,        // -1..1
     val offsetY: Float = 0f,        // -1..1
     val fitModeFill: Boolean = false,
+    val blurBackground: Boolean = false,
     val panZoomEnabled: Boolean = false,
     val endScale: Float = 1.25f,
     val endOffsetX: Float = 0f,

@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -579,31 +580,35 @@ private fun StudioHomeHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.yt_editor_logo),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(44.dp)
-                    .shadow(8.dp, CircleShape, ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(listOf(CinemaCoral, CinemaCrimson, CinemaCrimsonDark))
-                    )
-                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.MovieCreation, contentDescription = "Logo", tint = Color.White, modifier = Modifier.size(22.dp))
-            }
+                    .size(46.dp)
+                    .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            )
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = StudioTextPrimary
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = StudioTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Create • Edit • Chroma Key",
+                    text = "YT Shorts • 16:9 • Chroma • Blur BG",
                     style = MaterialTheme.typography.labelSmall,
-                    color = KineYellow
+                    color = KineYellow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

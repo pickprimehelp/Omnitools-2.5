@@ -654,9 +654,33 @@ fun TransformPanel(
             }
             OutlinedButton(
                 onClick = { onUpdateClip { it.copy(fitModeFill = !it.fitModeFill) } },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(48.dp)
             ) {
-                Text(if (clip.fitModeFill) "Fill" else "Fit")
+                Text(if (clip.fitModeFill) "Fill" else "Fit", maxLines = 1, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onUpdateClip { it.copy(flipV = !it.flipV) } },
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text(if (clip.flipV) "Flip V ON" else "Flip V", maxLines = 1, fontSize = 11.sp, color = if (clip.flipV) KineYellow else Color.White)
+            }
+            OutlinedButton(
+                onClick = { onUpdateClip { it.copy(blurBackground = !it.blurBackground, fitModeFill = false) } },
+                modifier = Modifier.weight(1.3f).height(48.dp).testTag("transform_blur_bg_button")
+            ) {
+                Text(
+                    text = if (clip.blurBackground) "Blur BG: ON" else "Blur BG: OFF",
+                    maxLines = 1,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (clip.blurBackground) ChromaTeal else Color.White
+                )
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -1053,16 +1077,29 @@ fun TextEditorPanel(
 @Composable
 fun StickerPickerPanel(
     onPickSticker: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onPickBadge: (text: String, bgColorHex: Int, textColorHex: Int) -> Unit = { _, _, _ -> }
 ) {
     val emojis = listOf("🔥", "❤️", "✨", "🎉", "😂", "😍", "💯", "🚀", "⭐", "🎬", "🎧", "👑", "💥", "⚡", "👍", "🔔", "😎", "🥳", "🎶", "💎")
+    val badges = listOf(
+        Triple("SUBSCRIBE", 0xFFE11D48.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("LIKE & SHARE", 0xFF0284C7.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("NEW VIDEO", 0xFFFACC15.toInt(), 0xFF000000.toInt()),
+        Triple("FOLLOW ME", 0xFF7C3AED.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("LINK IN BIO", 0xFF059669.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("WAIT FOR IT", 0xFFEA580C.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("SHORTS", 0xFFDC2626.toInt(), 0xFFFFFFFF.toInt()),
+        Triple("WATCH FULL", 0xFF111827.toInt(), 0xFFFACC15.toInt())
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("sticker_picker_panel")
     ) {
-        PanelHeader("Stickers & Reactions", accent = Color(0xFFA78BFA), onClose = onClose)
+        PanelHeader("Stickers & YT Creator Badges", accent = Color(0xFFA78BFA), onClose = onClose)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1080,7 +1117,40 @@ fun StickerPickerPanel(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "1-Tap YT Callout Badges",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = KineYellow
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            badges.forEach { (label, bg, fg) ->
+                Surface(
+                    color = Color(bg),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .clickable { onPickBadge(label, bg, fg) }
+                        .testTag("yt_badge_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color(fg),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 

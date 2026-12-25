@@ -1,6 +1,6 @@
 {
-  "name": "OmniTools",
-  "description": "Pro multi-track video editor with 9:16 & 16:9 canvas, chroma key, overlays, text, filters, voiceover, and HD MP4 export",
+  "name": "YT Video Editor - Video Maker",
+  "description": "Pro multi-track video editor for YouTube, Shorts & Reels with 9:16 & 16:9 canvas, chroma key, blur background, overlays, YT badges, royalty-free music, reverse, and HD MP4 export",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

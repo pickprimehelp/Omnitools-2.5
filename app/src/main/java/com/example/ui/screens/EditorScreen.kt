@@ -767,7 +767,8 @@ fun EditorScreen(
                         )
                         EditorPanel.STICKER_PICK -> StickerPickerPanel(
                             onPickSticker = viewModel::addSticker,
-                            onClose = viewModel::closePanel
+                            onClose = viewModel::closePanel,
+                            onPickBadge = viewModel::addCreatorBadge
                         )
                         EditorPanel.STICKER_EDIT -> StickerEditPanel(
                             sticker = selectedSticker,

@@ -58,7 +58,7 @@ object VideoExportEngine {
         val showWatermark = !settings.removeWatermark
 
         val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val safeTitle = project.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "OmniTools" }
+        val safeTitle = project.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "YT_Video_Editor" }
         val fileName = "${safeTitle}_${project.aspectRatio.widthRatio}x${project.aspectRatio.heightRatio}_${System.currentTimeMillis()}.mp4"
         val videoOnlyFile = File(exportsDir, "video_tmp_${System.currentTimeMillis()}.mp4")
         val audioFile = File(exportsDir, "audio_tmp_${System.currentTimeMillis()}.m4a")
@@ -283,7 +283,7 @@ object VideoExportEngine {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/OmniTools")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/YTVideoEditor")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
