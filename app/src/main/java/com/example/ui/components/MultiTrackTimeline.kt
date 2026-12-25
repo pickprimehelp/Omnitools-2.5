@@ -31,10 +31,12 @@ import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,14 +64,14 @@ import com.example.model.TransitionType
 import com.example.model.VideoClip
 import com.example.model.VideoProject
 import com.example.model.formatShortDuration
-import com.example.ui.theme.ChromaTeal
+import com.example.model.formatTimecode
 import com.example.ui.theme.CinemaCrimson
+import com.example.ui.theme.KineYellow
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioCard
 import com.example.ui.theme.StudioDivider
 import com.example.ui.theme.StudioPanel
 import com.example.ui.theme.StudioSurface
-import com.example.ui.theme.StudioTextMuted
 import com.example.ui.theme.StudioTextSecondary
 import com.example.ui.theme.TrackAudioEmerald
 import com.example.ui.theme.TrackOverlayTeal
@@ -81,6 +83,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+/**
+ * Authentic KineMaster Multi-Track Timeline featuring:
+ * - Signature Golden Yellow (#FFD600) selection box with thick trim grip handles
+ * - White Transition "+" boxes between every two main clips
+ * - Fixed center Crimson playhead needle with live timecode pill
+ * - Color-coded Overlay/Chroma, Text, Sticker, Audio & Voiceover tracks
+ */
 @Composable
 fun MultiTrackTimeline(
     project: VideoProject,
@@ -91,19 +100,19 @@ fun MultiTrackTimeline(
     filmstrips: Map<String, List<Bitmap>>,
     onSeek: (Long) -> Unit,
     onSelectItem: (SelectedTrackItem) -> Unit,
+    onOpenTransitionForClip: (String) -> Unit,
     onAddMainMedia: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pxPerSecDp = (58f * zoom.coerceIn(0.6f, 2.5f)).dp
+    val pxPerSecDp = (64f * zoom.coerceIn(0.6f, 2.5f)).dp
     val density = LocalDensity.current
     val pxPerSec = with(density) { pxPerSecDp.toPx() }
     val scrollState = rememberScrollState()
 
     val totalDurMs = project.totalDurationMs.coerceAtLeast(10_000L)
     val totalSecs = ceil(totalDurMs / 1000.0).toInt().coerceAtLeast(10)
-    val timelineContentWidth = pxPerSecDp * totalSecs + 96.dp
+    val timelineContentWidth = pxPerSecDp * totalSecs + 120.dp
 
-    // Follow playhead when playing
     LaunchedEffect(currentTimeMs, isPlaying, pxPerSec) {
         if (isPlaying) {
             val targetPx = ((currentTimeMs / 1000f) * pxPerSec).roundToInt()
@@ -111,7 +120,6 @@ fun MultiTrackTimeline(
         }
     }
 
-    // Update playhead when user scrolls manually
     LaunchedEffect(scrollState, isPlaying, pxPerSec) {
         snapshotFlow { scrollState.value to scrollState.isScrollInProgress }
             .distinctUntilChanged()
@@ -126,7 +134,7 @@ fun MultiTrackTimeline(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(StudioSurface)
+            .background(StudioBgTimeline)
             .border(width = 1.dp, color = StudioDivider)
             .testTag("multitrack_timeline")
     ) {
@@ -137,69 +145,84 @@ fun MultiTrackTimeline(
                 .fillMaxSize()
                 .horizontalScroll(scrollState)
         ) {
-            // Left spacer so 00:00 sits under center playhead
             Spacer(modifier = Modifier.width(halfViewport))
 
             Column(
                 modifier = Modifier
                     .width(timelineContentWidth)
                     .fillMaxHeight()
-                    .padding(vertical = 4.dp)
+                    .padding(top = 18.dp, bottom = 6.dp)
             ) {
                 // Time Ruler
                 TimeRulerRow(totalSecs = totalSecs, secWidth = pxPerSecDp)
 
                 Spacer(Modifier.height(4.dp))
 
-                // 1. Main Video Track
+                // 1. Main Video Track with KineMaster Transition "+" boxes between clips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(58.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     project.mainClips.forEachIndexed { index, clip ->
-                        val widthDp = (pxPerSecDp * (clip.outputDurationMs / 1000f)).coerceAtLeast(48.dp)
+                        if (index > 0) {
+                            val hasTrans = clip.transitionIn != TransitionType.NONE
+                            // Iconic KineMaster white transition square between clips
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 1.dp)
+                                    .size(width = 20.dp, height = 24.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (hasTrans) KineYellow else Color.White)
+                                    .border(1.dp, Color(0xFF18181D), RoundedCornerShape(4.dp))
+                                    .clickable { onOpenTransitionForClip(clip.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (hasTrans) Icons.Rounded.SwapHoriz else Icons.Rounded.Add,
+                                    contentDescription = "Clip transition",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+
+                        val widthDp = (pxPerSecDp * (clip.outputDurationMs / 1000f)).coerceAtLeast(54.dp)
                         val isSelected = selectedItem is SelectedTrackItem.MainClip && selectedItem.id == clip.id
                         MainClipBlock(
                             clip = clip,
                             width = widthDp,
                             isSelected = isSelected,
                             frames = filmstrips[clip.id].orEmpty(),
-                            hasTransition = index > 0 && clip.transitionIn != TransitionType.NONE,
                             onClick = { onSelectItem(SelectedTrackItem.MainClip(clip.id)) }
                         )
-                        Spacer(Modifier.width(2.dp))
                     }
 
-                    // Add Media "+" button at end of main track
+                    Spacer(Modifier.width(6.dp))
+                    // Trailing Add Media "+" tile
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(StudioCard)
-                            .border(1.dp, CinemaCrimson.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .border(1.dp, CinemaCrimson.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                             .clickable(onClick = onAddMainMedia)
                             .testTag("timeline_add_media_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add video or photo",
-                            tint = CinemaCrimson,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Icon(Icons.Rounded.Add, contentDescription = "Add media", tint = CinemaCrimson, modifier = Modifier.size(24.dp))
                     }
                 }
 
                 Spacer(Modifier.height(5.dp))
 
-                // 2. Overlay / Chroma Key Track
+                // 2. Overlay / Chroma Key Layer Track
                 if (project.overlays.isNotEmpty()) {
                     TimelineLayerRow(height = 30.dp) {
                         project.overlays.forEach { layer ->
                             val startX = pxPerSecDp * (layer.startMs / 1000f)
-                            val widthDp = (pxPerSecDp * (layer.durationMs / 1000f)).coerceAtLeast(52.dp)
+                            val widthDp = (pxPerSecDp * (layer.durationMs / 1000f)).coerceAtLeast(56.dp)
                             val isSelected = selectedItem is SelectedTrackItem.Overlay && selectedItem.id == layer.id
                             OverlayTrackChip(
                                 layer = layer,
@@ -213,12 +236,12 @@ fun MultiTrackTimeline(
                     Spacer(Modifier.height(3.dp))
                 }
 
-                // 3. Text Layer Track
+                // 3. Text Track (KineMaster signature Yellow!)
                 if (project.textLayers.isNotEmpty()) {
                     TimelineLayerRow(height = 28.dp) {
                         project.textLayers.forEach { layer ->
                             val startX = pxPerSecDp * (layer.startMs / 1000f)
-                            val widthDp = (pxPerSecDp * (layer.durationMs / 1000f)).coerceAtLeast(52.dp)
+                            val widthDp = (pxPerSecDp * (layer.durationMs / 1000f)).coerceAtLeast(54.dp)
                             val isSelected = selectedItem is SelectedTrackItem.Text && selectedItem.id == layer.id
                             TextTrackChip(
                                 layer = layer,
@@ -251,7 +274,7 @@ fun MultiTrackTimeline(
                     Spacer(Modifier.height(3.dp))
                 }
 
-                // 5. Audio & Voiceover Track
+                // 5. Audio / Voiceover Track
                 if (project.audioTracks.isNotEmpty()) {
                     TimelineLayerRow(height = 28.dp) {
                         project.audioTracks.forEach { track ->
@@ -270,24 +293,30 @@ fun MultiTrackTimeline(
                 }
             }
 
-            // Right spacer so end of timeline can scroll to center playhead
             Spacer(modifier = Modifier.width(halfViewport))
         }
 
-        // Fixed Center Crimson Playhead Needle
-        Box(
+        // Fixed Center KineMaster Crimson Playhead Needle + Live Timecode Pill
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .fillMaxHeight()
-                .width(14.dp),
-            contentAlignment = Alignment.TopCenter
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(CinemaCrimson)
-            )
+            Surface(
+                color = CinemaCrimson,
+                shape = RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp)
+            ) {
+                Text(
+                    text = formatTimecode(currentTimeMs),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -298,12 +327,14 @@ fun MultiTrackTimeline(
     }
 }
 
+private val StudioBgTimeline = Color(0xFF141418)
+
 @Composable
 private fun TimeRulerRow(totalSecs: Int, secWidth: Dp) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(20.dp),
+            .height(18.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         for (sec in 0..totalSecs) {
@@ -311,7 +342,7 @@ private fun TimeRulerRow(totalSecs: Int, secWidth: Dp) {
                 if (sec % 2 == 0) {
                     Text(
                         text = formatShortDuration(sec * 1000L),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = StudioTextSecondary,
                         modifier = Modifier.align(Alignment.TopStart)
                     )
@@ -334,58 +365,58 @@ private fun MainClipBlock(
     width: Dp,
     isSelected: Boolean,
     frames: List<Bitmap>,
-    hasTransition: Boolean,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(7.dp))
-            .background(TrackVideoBlue.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(4.dp))
+            .background(TrackVideoBlue.copy(alpha = 0.4f))
             .border(
-                width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) Color.White else TrackVideoBlue.copy(alpha = 0.85f),
-                shape = RoundedCornerShape(7.dp)
+                width = if (isSelected) 3.dp else 1.dp,
+                color = if (isSelected) KineYellow else Color(0xFF3E3E48),
+                shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
     ) {
         if (frames.isNotEmpty()) {
             Row(modifier = Modifier.fillMaxSize()) {
-                val count = ((width / 46.dp).toInt().coerceAtLeast(1)).coerceAtMost(12)
+                val count = ((width / 46.dp).toInt().coerceAtLeast(1)).coerceAtMost(14)
                 for (i in 0 until count) {
                     val bmp = frames[i % frames.size]
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = clip.label,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                 }
             }
         }
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
 
-        // Top & bottom subtle shade for readability
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.25f))
-        )
-
-        // Transition badge on left edge
-        if (hasTransition) {
+        // KineMaster thick Golden Yellow Left & Right Trim Grip Handles when selected!
+        if (isSelected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 2.dp)
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.White.copy(alpha = 0.9f)),
+                    .fillMaxHeight()
+                    .width(9.dp)
+                    .background(KineYellow),
                 contentAlignment = Alignment.Center
             ) {
-                Text("⇄", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Bold)
+                Box(modifier = Modifier.width(2.dp).height(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(9.dp)
+                    .background(KineYellow),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(modifier = Modifier.width(2.dp).height(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)))
             }
         }
 
@@ -393,26 +424,22 @@ private fun MainClipBlock(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = if (isSelected) 12.dp else 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = clip.label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (clip.isMuted) {
-                Icon(Icons.Rounded.VolumeOff, contentDescription = "Muted", tint = Color(0xFFFDA4AF), modifier = Modifier.size(11.dp))
+                Icon(Icons.Rounded.VolumeOff, contentDescription = "Muted", tint = Color(0xFFFF8A80), modifier = Modifier.size(11.dp))
             } else if (clip.speed != 1f) {
-                Text(
-                    text = "${clip.speed}x",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                    color = ChromaTeal
-                )
+                Text("${clip.speed}x", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = KineYellow)
             }
         }
     }
@@ -424,8 +451,7 @@ private fun TimelineLayerRow(height: Dp, content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(4.dp))
-            .background(StudioPanel.copy(alpha = 0.65f))
+            .background(StudioSurface.copy(alpha = 0.7f))
     ) {
         content()
     }
@@ -445,12 +471,12 @@ private fun OverlayTrackChip(
             .offset(x = startX)
             .width(width)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (layer.chromaKey.enabled) Color(0xFF065F46) else TrackOverlayTeal.copy(alpha = 0.45f))
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (layer.chromaKey.enabled) Color(0xFF0B6E4F) else TrackOverlayTeal.copy(alpha = 0.7f))
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color.White else TrackOverlayTeal,
-                shape = RoundedCornerShape(6.dp)
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) KineYellow else Color(0xFF26C6DA),
+                shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp)
@@ -458,13 +484,13 @@ private fun OverlayTrackChip(
         Icon(
             imageVector = if (layer.chromaKey.enabled) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
             contentDescription = null,
-            tint = if (layer.chromaKey.enabled) Color(0xFF4ADE80) else Color.White,
+            tint = if (layer.chromaKey.enabled) Color(0xFF69F0AE) else Color.White,
             modifier = Modifier.size(12.dp)
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = if (layer.chromaKey.enabled) "CHROMA • ${layer.label}" else layer.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -486,22 +512,22 @@ private fun TextTrackChip(
             .offset(x = startX)
             .width(width)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(6.dp))
-            .background(TrackTextAmber.copy(alpha = 0.42f))
+            .clip(RoundedCornerShape(4.dp))
+            .background(TrackTextAmber.copy(alpha = 0.88f))
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color.White else TrackTextAmber,
-                shape = RoundedCornerShape(6.dp)
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) Color.White else Color(0xFFFBC02D),
+                shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp)
     ) {
-        Icon(Icons.Rounded.TextFields, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+        Icon(Icons.Rounded.TextFields, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
         Text(
             text = layer.text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
-            color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+            color = Color.Black,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -522,12 +548,12 @@ private fun StickerTrackChip(
             .offset(x = startX)
             .width(width)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(6.dp))
-            .background(TrackStickerViolet.copy(alpha = 0.48f))
+            .clip(RoundedCornerShape(4.dp))
+            .background(TrackStickerViolet.copy(alpha = 0.8f))
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color.White else TrackStickerViolet,
-                shape = RoundedCornerShape(6.dp)
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) KineYellow else Color(0xFFCE93D8),
+                shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp)
@@ -552,25 +578,24 @@ private fun AudioTrackChip(
             .offset(x = startX)
             .width(width)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(6.dp))
-            .background(baseColor.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(4.dp))
+            .background(baseColor.copy(alpha = 0.45f))
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color.White else baseColor,
-                shape = RoundedCornerShape(6.dp)
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) KineYellow else baseColor,
+                shape = RoundedCornerShape(4.dp)
             )
             .clickable(onClick = onClick)
     ) {
-        // Subtle stylized waveform bars behind label
         Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 4.dp)) {
-            val bars = (size.width / 6f).toInt().coerceIn(4, 90)
+            val bars = (size.width / 6f).toInt().coerceIn(4, 100)
             val step = size.width / bars
             for (i in 0 until bars) {
-                val hRatio = 0.25f + ((i * 37 + track.label.length * 13) % 70) / 100f
+                val hRatio = 0.2f + ((i * 37 + track.label.length * 13) % 75) / 100f
                 val bh = size.height * hRatio
                 val x = i * step + step * 0.5f
                 drawLine(
-                    color = baseColor.copy(alpha = 0.65f),
+                    color = baseColor.copy(alpha = 0.85f),
                     start = Offset(x, (size.height - bh) / 2f),
                     end = Offset(x, (size.height + bh) / 2f),
                     strokeWidth = 2f
@@ -579,9 +604,7 @@ private fun AudioTrackChip(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(horizontal = 6.dp)
+            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp)
         ) {
             Icon(
                 imageVector = if (track.isVoiceover) Icons.Rounded.Mic else Icons.Rounded.MusicNote,
@@ -592,21 +615,10 @@ private fun AudioTrackChip(
             Spacer(Modifier.width(4.dp))
             Text(
                 text = track.label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (track.isMuted) {
-            Icon(
-                imageVector = Icons.Rounded.VolumeOff,
-                contentDescription = "Muted",
-                tint = Color(0xFFFDA4AF),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp)
-                    .size(12.dp)
             )
         }
     }

@@ -75,7 +75,8 @@ data class ChromaKeySettings(
     val keyColorHex: Int = 0xFF00D100.toInt(),
     val similarity: Float = 0.38f,      // 0.05..0.95
     val smoothness: Float = 0.16f,      // 0.01..0.5
-    val spillSuppression: Float = 0.45f // 0..1
+    val spillSuppression: Float = 0.45f, // 0..1
+    val showMask: Boolean = false       // KineMaster-style B&W alpha matte preview
 )
 
 data class VideoClip(

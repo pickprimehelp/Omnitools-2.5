@@ -200,6 +200,32 @@ fun ChromaKeyPanel(
             )
         }
 
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(StudioCard)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Show Mask", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Text("White = visible subject, Black = removed", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
+            }
+            Switch(
+                checked = ck.showMask,
+                enabled = ck.enabled,
+                onCheckedChange = { onUpdateChroma(ck.copy(showMask = it)) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.Black,
+                    checkedTrackColor = Color.White
+                ),
+                modifier = Modifier.testTag("chroma_show_mask_switch")
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         Text("Key Color", style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
         Spacer(Modifier.height(6.dp))

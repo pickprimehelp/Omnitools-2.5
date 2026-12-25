@@ -1046,4 +1046,56 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         exportJob = null
         _uiState.update { it.copy(exportState = ExportState.Idle, statusMessage = "Export cancelled") }
     }
+
+    /**
+     * KineMaster-style "Capture and Save" — saves the current playhead frame as PNG to Pictures/OmniTools
+     * (zero storage permissions on Android 10+).
+     */
+    fun captureCurrentFrame() {
+        val project = _uiState.value.activeProject ?: return
+        if (project.mainClips.isEmpty()) {
+            showToastStatus("Add media before capturing a frame")
+            return
+        }
+        val t = _uiState.value.currentTimeMs
+        viewModelScope.launch(Dispatchers.IO) {
+            val comp = FrameCompositor(appContext, isExport = true)
+            try {
+                val (w, h) = project.aspectRatio.exportDimensions(com.example.model.ExportResolution.P720)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                comp.renderFrame(Canvas(bmp), w, h, project, t, showWatermark = !_uiState.value.watermarkUnlocked)
+                val fileName = "OmniTools_Frame_${System.currentTimeMillis()}.png"
+                var saved = false
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(
+                            android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                            "${android.os.Environment.DIRECTORY_PICTURES}/OmniTools"
+                        )
+                    }
+                    val uri = appContext.contentResolver.insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values
+                    )
+                    if (uri != null) {
+                        appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                            saved = bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
+                } else {
+                    val dir = File(appContext.cacheDir, "captures").apply { mkdirs() }
+                    val f = File(dir, fileName)
+                    f.outputStream().use { saved = bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                bmp.recycle()
+                showToastStatus(if (saved) "Frame captured & saved!" else "Could not save frame")
+            } catch (_: Throwable) {
+                showToastStatus("Frame capture failed")
+            } finally {
+                comp.release()
+            }
+        }
+    }
 }

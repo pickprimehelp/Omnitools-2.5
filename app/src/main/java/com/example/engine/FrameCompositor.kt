@@ -145,7 +145,8 @@ class FrameCompositor(
                 val rawBmp = fetchFrame(layer.uriString, layer.kind, srcMs, overlayMaxDim)
                 if (rawBmp != null) {
                     val processed = if (layer.chromaKey.enabled) {
-                        ChromaKeyProcessor.applyChromaKey(rawBmp, layer.chromaKey)
+                        val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
+                        ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey)
                     } else rawBmp
                     drawOverlayLayer(canvas, width, height, processed, layer)
                     if (processed !== rawBmp) processed.recycle()

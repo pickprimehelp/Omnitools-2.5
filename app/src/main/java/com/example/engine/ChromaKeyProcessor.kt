@@ -96,7 +96,11 @@ object ChromaKeyProcessor {
                 }
             }
 
-            pixels[i] = (newA shl 24) or (r shl 16) or (g shl 8) or b
+            if (settings.showMask) {
+                pixels[i] = (0xFF shl 24) or (newA shl 16) or (newA shl 8) or newA
+            } else {
+                pixels[i] = (newA shl 24) or (r shl 16) or (g shl 8) or b
+            }
         }
 
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

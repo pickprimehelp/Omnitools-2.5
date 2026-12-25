@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,9 +33,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop169
 import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MovieCreation
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -72,6 +74,8 @@ import com.example.model.formatShortDuration
 import com.example.ui.theme.ChromaTeal
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaCrimson
+import com.example.ui.theme.CinemaCrimsonDark
+import com.example.ui.theme.KineYellow
 import com.example.ui.theme.StudioBg
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioCard
@@ -108,15 +112,17 @@ fun StudioHomeScreen(
                 .statusBarsPadding(),
             contentAlignment = Alignment.TopCenter
         ) {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 680.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Studio Header
-                item {
+                // Iconic KineMaster Create Header
+                item(span = { GridItemSpan(2) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -126,20 +132,17 @@ fun StudioHomeScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .shadow(8.dp, CircleShape, ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
+                                    .clip(CircleShape)
                                     .background(
-                                        Brush.linearGradient(listOf(CinemaCrimson, Color(0xFF9333EA)))
-                                    ),
+                                        Brush.linearGradient(listOf(CinemaCoral, CinemaCrimson, CinemaCrimsonDark))
+                                    )
+                                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MovieCreation,
-                                    contentDescription = "Video Editor logo",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Rounded.MovieCreation, contentDescription = "Logo", tint = Color.White, modifier = Modifier.size(22.dp))
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
                                     text = stringResource(R.string.app_name),
@@ -147,139 +150,112 @@ fun StudioHomeScreen(
                                     color = StudioTextPrimary
                                 )
                                 Text(
-                                    text = "Pro Video Editor Studio",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ChromaTeal
+                                    text = "Create • Edit • Chroma Key",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KineYellow
                                 )
                             }
                         }
 
                         Surface(
-                            color = ChromaTeal.copy(alpha = 0.14f),
+                            color = Color(0xFF0E2B1D),
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.border(1.dp, ChromaTeal.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            modifier = Modifier.border(1.dp, Color(0xFF22C55E).copy(alpha = 0.6f), RoundedCornerShape(50))
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = ChromaTeal,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "CHROMA",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = ChromaTeal
-                                )
+                                Text("CHROMA", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF86EFAC))
                             }
                         }
                     }
                 }
 
-                // Hero Create Card
-                item {
+                // KineMaster Glowing "Create New" Hero Banner
+                item(span = { GridItemSpan(2) }) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF2B1020), Color(0xFF1A1E2E), Color(0xFF0C2A2A))
-                                )
+                                Brush.linearGradient(listOf(Color(0xFFFF403A), Color(0xFFC81D25), Color(0xFF2A1416)))
                             )
-                            .border(1.dp, CinemaCrimson.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                            .clickable {
+                                draftRatio = AspectRatioMode.LANDSCAPE_16_9
+                                draftTitle = "Project ${projects.size + 1}"
+                                showCreateDialog = true
+                            }
                             .padding(18.dp)
+                            .testTag("create_new_project_button")
                     ) {
-                        Column {
-                            Text(
-                                text = "Create Cinema-Grade Videos",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Multi-track timeline, Chroma Key green screen, filters, titles, stickers, voiceover & HD MP4 export.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StudioTextSecondary
-                            )
-                            Spacer(Modifier.height(16.dp))
-
-                            // Main CTA
-                            Button(
-                                onClick = {
-                                    draftRatio = AspectRatioMode.PORTRAIT_9_16
-                                    draftTitle = "Project ${projects.size + 1}"
-                                    showCreateDialog = true
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .testTag("create_new_project_button")
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.width(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.new_project),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    text = "Create New",
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Media Wheel • Yellow Trim Timeline • Chroma Key • HD Export",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.85f)
                                 )
                             }
-
-                            Spacer(Modifier.height(12.dp))
-
-                            // Quick Ratio Launchers (9:16 & 16:9)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f))
+                                    .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
-                                AspectQuickCard(
-                                    mode = AspectRatioMode.PORTRAIT_9_16,
-                                    accent = CinemaCoral,
-                                    onClick = { onCreateProject("Reels ${projects.size + 1}", AspectRatioMode.PORTRAIT_9_16) },
-                                    modifier = Modifier.weight(1f).testTag("quick_create_9_16")
-                                )
-                                AspectQuickCard(
-                                    mode = AspectRatioMode.LANDSCAPE_16_9,
-                                    accent = ChromaTeal,
-                                    onClick = { onCreateProject("Video ${projects.size + 1}", AspectRatioMode.LANDSCAPE_16_9) },
-                                    modifier = Modifier.weight(1f).testTag("quick_create_16_9")
-                                )
+                                Icon(Icons.Rounded.Add, contentDescription = "Create new project", tint = Color.White, modifier = Modifier.size(32.dp))
                             }
                         }
                     }
                 }
 
-                // Feature Pills Row
+                // Quick Ratio Launchers (16:9 YouTube & 9:16 Reels)
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        StudioFeaturePill(Icons.Rounded.AutoAwesome, "Chroma Key", Color(0xFF4ADE80), Modifier.weight(1f))
-                        StudioFeaturePill(Icons.Rounded.Layers, "Multi-Layer", ChromaTeal, Modifier.weight(1f))
-                        StudioFeaturePill(Icons.Rounded.PlayArrow, "HD Export", CinemaCoral, Modifier.weight(1f))
-                    }
+                    RatioPosterLauncher(
+                        mode = AspectRatioMode.LANDSCAPE_16_9,
+                        accent = ChromaTeal,
+                        onClick = { onCreateProject("YouTube ${projects.size + 1}", AspectRatioMode.LANDSCAPE_16_9) },
+                        modifier = Modifier.testTag("quick_create_16_9")
+                    )
+                }
+                item {
+                    RatioPosterLauncher(
+                        mode = AspectRatioMode.PORTRAIT_9_16,
+                        accent = KineYellow,
+                        onClick = { onCreateProject("Reels ${projects.size + 1}", AspectRatioMode.PORTRAIT_9_16) },
+                        modifier = Modifier.testTag("quick_create_9_16")
+                    )
                 }
 
-                // Saved Projects Heading
-                item {
+                // Section Title
+                item(span = { GridItemSpan(2) }) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.recent_projects),
+                            text = "My Projects",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = StudioTextPrimary
                         )
                         Text(
-                            text = "${projects.size} draft${if (projects.size == 1) "" else "s"}",
+                            text = "${projects.size} saved",
                             style = MaterialTheme.typography.labelMedium,
                             color = StudioTextSecondary
                         )
@@ -287,47 +263,26 @@ fun StudioHomeScreen(
                 }
 
                 if (projects.isEmpty()) {
-                    item {
+                    item(span = { GridItemSpan(2) }) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(StudioPanel)
-                                .border(1.dp, StudioBorder, RoundedCornerShape(18.dp))
+                                .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
                                 .padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(StudioCard),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.VideoLibrary,
-                                    contentDescription = null,
-                                    tint = StudioTextSecondary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = stringResource(R.string.no_projects_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White
-                            )
+                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = StudioTextSecondary, modifier = Modifier.size(36.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(stringResource(R.string.no_projects_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.no_projects_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StudioTextSecondary
-                            )
+                            Text(stringResource(R.string.no_projects_hint), style = MaterialTheme.typography.bodySmall, color = StudioTextSecondary)
                         }
                     }
                 } else {
                     items(projects, key = { it.id }) { project ->
-                        ProjectRowCard(
+                        ProjectPosterCard(
                             project = project,
                             onOpen = { onOpenProject(project) },
                             onDuplicate = { onDuplicateProject(project) },
@@ -336,7 +291,7 @@ fun StudioHomeScreen(
                     }
                 }
 
-                item { Spacer(Modifier.height(12.dp)) }
+                item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(10.dp)) }
             }
         }
     }
@@ -345,7 +300,7 @@ fun StudioHomeScreen(
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             containerColor = StudioPanel,
-            title = { Text("New Video Project", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text("Create New Project", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
@@ -370,11 +325,7 @@ fun StudioHomeScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) CinemaCrimson.copy(alpha = 0.2f) else StudioCard)
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) CinemaCrimson else StudioBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) KineYellow else StudioBorder, RoundedCornerShape(12.dp))
                                     .clickable { draftRatio = mode }
                                     .padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -382,7 +333,7 @@ fun StudioHomeScreen(
                                 Icon(
                                     imageVector = if (mode == AspectRatioMode.PORTRAIT_9_16) Icons.Rounded.CropPortrait else Icons.Rounded.Crop169,
                                     contentDescription = mode.label,
-                                    tint = if (selected) CinemaCrimson else StudioTextSecondary
+                                    tint = if (selected) KineYellow else StudioTextSecondary
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(mode.label, color = Color.White, fontWeight = FontWeight.Bold)
@@ -417,7 +368,7 @@ fun StudioHomeScreen(
 }
 
 @Composable
-private fun AspectQuickCard(
+private fun RatioPosterLauncher(
     mode: AspectRatioMode,
     accent: Color,
     onClick: () -> Unit,
@@ -425,24 +376,25 @@ private fun AspectQuickCard(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(StudioCard.copy(alpha = 0.85f))
-            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioPanel)
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = if (mode == AspectRatioMode.PORTRAIT_9_16) Icons.Rounded.CropPortrait else Icons.Rounded.Crop169,
             contentDescription = mode.label,
             tint = accent,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(26.dp)
         )
         Spacer(Modifier.width(8.dp))
         Column {
-            Text(mode.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
+            Text(mode.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = Color.White)
             Text(
-                text = if (mode == AspectRatioMode.PORTRAIT_9_16) "Reels & Shorts" else "YouTube HD",
+                text = if (mode == AspectRatioMode.PORTRAIT_9_16) "Reels / Shorts" else "YouTube / HD",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = StudioTextSecondary,
                 maxLines = 1
@@ -452,34 +404,7 @@ private fun AspectQuickCard(
 }
 
 @Composable
-private fun StudioFeaturePill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(StudioPanel)
-            .border(1.dp, StudioBorder, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = StudioTextPrimary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ProjectRowCard(
+private fun ProjectPosterCard(
     project: VideoProject,
     onOpen: () -> Unit,
     onDuplicate: () -> Unit,
@@ -492,21 +417,19 @@ private fun ProjectRowCard(
         } else null
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(StudioPanel)
-            .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, StudioBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onOpen)
-            .padding(10.dp)
-            .testTag("project_card_${project.id}"),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag("project_card_${project.id}")
     ) {
         Box(
             modifier = Modifier
-                .size(width = 72.dp, height = 56.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .fillMaxWidth()
+                .aspectRatio(1.45f)
                 .background(StudioCard),
             contentAlignment = Alignment.Center
         ) {
@@ -518,42 +441,56 @@ private fun ProjectRowCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = StudioTextSecondary)
+                Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = StudioTextSecondary, modifier = Modifier.size(28.dp))
             }
+
             Surface(
-                color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(4.dp),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                color = Color.Black.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
             ) {
                 Text(
                     text = project.aspectRatio.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    color = KineYellow,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+
+            Surface(
+                color = KineYellow,
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            ) {
+                Text(
+                    text = formatShortDuration(project.totalDurationMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+                    color = Color.Black,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 text = project.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = "${formatShortDuration(project.totalDurationMs)} • ${project.mainClips.size} clip${if (project.mainClips.size == 1) "" else "s"} • ${project.overlays.size} overlay",
-                style = MaterialTheme.typography.labelSmall,
-                color = StudioTextSecondary
-            )
-        }
-        IconButton(onClick = onDuplicate) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate project", tint = StudioTextSecondary, modifier = Modifier.size(18.dp))
-        }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete project", tint = CinemaCoral, modifier = Modifier.size(20.dp))
+            IconButton(onClick = onDuplicate) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate", tint = StudioTextSecondary, modifier = Modifier.size(16.dp))
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = CinemaCoral, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
