@@ -4,67 +4,47 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val DarkColorScheme = darkColorScheme(
-    primary = IndigoPrimary,
+private val StudioDarkColorScheme = darkColorScheme(
+    primary = CinemaCrimson,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF282461),
-    onPrimaryContainer = Color(0xFFE0E7FF),
-    secondary = CyanAccent,
+    primaryContainer = Color(0xFF3D1422),
+    onPrimaryContainer = Color(0xFFFFD9DF),
+    secondary = ChromaTeal,
     onSecondary = Color(0xFF042F2E),
-    secondaryContainer = Color(0xFF134E4A),
+    secondaryContainer = Color(0xFF0E3330),
     onSecondaryContainer = Color(0xFFCCFBF1),
-    tertiary = VioletSecondary,
-    background = SlateBgDark,
-    onBackground = TextPrimaryDark,
-    surface = SlateSurfaceDark,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = SlateCardDark,
-    onSurfaceVariant = TextSecondaryDark,
-    error = RoseAccent,
-    outline = SlateBorderDark
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = IndigoPrimaryVariant,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFEEF2FF),
-    onPrimaryContainer = Color(0xFF312E81),
-    secondary = CyanAccent,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = VioletSecondary,
-    background = SlateBgLight,
-    onBackground = TextPrimaryLight,
-    surface = SlateSurfaceLight,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = Color(0xFFEFF3FA),
-    onSurfaceVariant = TextSecondaryLight,
-    error = RoseAccent,
-    outline = SlateBorderLight
+    tertiary = StudioAmber,
+    onTertiary = Color(0xFF1A1200),
+    background = StudioBg,
+    onBackground = StudioTextPrimary,
+    surface = StudioSurface,
+    onSurface = StudioTextPrimary,
+    surfaceVariant = StudioCard,
+    onSurfaceVariant = StudioTextSecondary,
+    outline = StudioBorder,
+    outlineVariant = StudioDivider,
+    error = Color(0xFFFF5263),
+    onError = Color.White
 )
 
 val StudioShapes = Shapes(
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = StudioDarkColorScheme,
         typography = Typography,
         shapes = StudioShapes,
         content = content

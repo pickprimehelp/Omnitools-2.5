@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OmniTools</string>
+    <string name="studio_tagline">Video Editor</string>
+    <string name="new_project">New Project</string>
+    <string name="recent_projects">Saved Projects</string>
+    <string name="export_video">Export Video</string>
+    <string name="remove_watermark_ad">Remove Watermark (Watch Ad)</string>
+    <string name="watermark_removed">Watermark Removed</string>
+    <string name="watermark_label">OmniTools Studio</string>
+    <string name="chroma_key">Chroma Key</string>
+    <string name="aspect_9_16">9:16</string>
+    <string name="aspect_16_9">16:9</string>
+    <string name="no_projects_title">Start your first edit</string>
+    <string name="no_projects_hint">Pick 9:16 for Reels &amp; Shorts or 16:9 for YouTube HD videos with chroma key, overlays, text, and music.</string>
 </resources>

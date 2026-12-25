@@ -2,27 +2,35 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brand & Studio Palette
-val IndigoPrimary = Color(0xFF6366F1)
-val IndigoPrimaryVariant = Color(0xFF4338CA)
-val VioletSecondary = Color(0xFF8B5CF6)
-val CyanAccent = Color(0xFF06B6D4)
-val RoseAccent = Color(0xFFF43F5E)
-val GoldAccent = Color(0xFFF59E0B)
-val EmeraldSuccess = Color(0xFF10B981)
+// Cinema Dark Studio Palette (KineMaster-inspired Pro Editor)
+val StudioBg = Color(0xFF0A0C10)
+val StudioSurface = Color(0xFF12161F)
+val StudioPanel = Color(0xFF181D29)
+val StudioCard = Color(0xFF1F2636)
+val StudioBorder = Color(0xFF2D374B)
+val StudioDivider = Color(0xFF232B3C)
 
-// Dark Studio Surfaces (Rich Midnight Navy)
-val SlateBgDark = Color(0xFF0F172A)
-val SlateSurfaceDark = Color(0xFF162032)
-val SlateCardDark = Color(0xFF1E293B)
-val SlateBorderDark = Color(0xFF334155)
-val TextPrimaryDark = Color(0xFFF8FAFC)
-val TextSecondaryDark = Color(0xFFCBD5E1)
+// Signature Accents
+val CinemaCrimson = Color(0xFFFF3B5C)
+val CinemaCrimsonDark = Color(0xFFD91E43)
+val CinemaCoral = Color(0xFFFF6B81)
+val ChromaTeal = Color(0xFF00D4B4)
+val ChromaTealDark = Color(0xFF009B84)
+val StudioAmber = Color(0xFFF59E0B)
+val StudioViolet = Color(0xFF8B5CF6)
+val StudioBlue = Color(0xFF3B82F6)
+val StudioEmerald = Color(0xFF10B981)
 
-// Light Studio Surfaces
-val SlateBgLight = Color(0xFFF5F7FB)
-val SlateSurfaceLight = Color(0xFFFFFFFF)
-val SlateCardLight = Color(0xFFFFFFFF)
-val SlateBorderLight = Color(0xFFE2E8F0)
-val TextPrimaryLight = Color(0xFF0F172A)
-val TextSecondaryLight = Color(0xFF475569)
+// Timeline Track Colors
+val TrackVideoBlue = Color(0xFF2563EB)
+val TrackVideoBlueDark = Color(0xFF1D4ED8)
+val TrackOverlayTeal = Color(0xFF00BFA5)
+val TrackTextAmber = Color(0xFFD97706)
+val TrackStickerViolet = Color(0xFF7C3AED)
+val TrackAudioEmerald = Color(0xFF059669)
+val TrackVoiceCoral = Color(0xFFE11D48)
+
+// Text Tokens
+val StudioTextPrimary = Color(0xFFF8FAFC)
+val StudioTextSecondary = Color(0xFF94A3B8)
+val StudioTextMuted = Color(0xFF64748B)

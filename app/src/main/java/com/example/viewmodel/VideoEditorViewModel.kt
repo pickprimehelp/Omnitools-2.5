@@ -1,0 +1,1049 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.media.MediaPlayer
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.analytics.AnalyticsLogger
+import com.example.data.ProjectRepository
+import com.example.engine.FrameCompositor
+import com.example.engine.MediaInspector
+import com.example.engine.VideoExportEngine
+import com.example.engine.VoiceoverRecorder
+import com.example.model.AspectRatioMode
+import com.example.model.AudioTrack
+import com.example.model.ChromaKeySettings
+import com.example.model.EditorPanel
+import com.example.model.ExportSettings
+import com.example.model.ExportState
+import com.example.model.MediaKind
+import com.example.model.OverlayLayer
+import com.example.model.SelectedTrackItem
+import com.example.model.StickerLayer
+import com.example.model.TextAnimation
+import com.example.model.TextFontStyle
+import com.example.model.TextLayer
+import com.example.model.TransitionType
+import com.example.model.VideoClip
+import com.example.model.VideoFilterPreset
+import com.example.model.VideoProject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+enum class StudioDestination { HOME, EDITOR, EXPORT }
+
+data class StudioUiState(
+    val destination: StudioDestination = StudioDestination.HOME,
+    val projects: List<VideoProject> = emptyList(),
+    val activeProject: VideoProject? = null,
+    val currentTimeMs: Long = 0L,
+    val isPlaying: Boolean = false,
+    val selectedItem: SelectedTrackItem = SelectedTrackItem.None,
+    val activePanel: EditorPanel = EditorPanel.NONE,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val timelineZoom: Float = 1f, // 0.6f..2.5f
+    val previewBitmap: Bitmap? = null,
+    val filmstrips: Map<String, List<Bitmap>> = emptyMap(),
+    val isImportingMedia: Boolean = false,
+    val exportSettings: ExportSettings = ExportSettings(),
+    val exportState: ExportState = ExportState.Idle,
+    val watermarkUnlocked: Boolean = false,
+    val isRecordingVoice: Boolean = false,
+    val voiceAmplitude: Float = 0f,
+    val voiceElapsedMs: Long = 0L,
+    val statusMessage: String? = null
+)
+
+class VideoEditorViewModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
+    private val repository = ProjectRepository(appContext)
+    private val voiceRecorder = VoiceoverRecorder(appContext)
+
+    private val _uiState = MutableStateFlow(StudioUiState())
+    val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
+
+    private val undoStack = ArrayDeque<VideoProject>()
+    private val redoStack = ArrayDeque<VideoProject>()
+
+    private var playbackJob: Job? = null
+    private var previewRenderJob: Job? = null
+    private var exportJob: Job? = null
+    private var voicePollJob: Job? = null
+    private var saveJob: Job? = null
+
+    private var previewCompositor: FrameCompositor? = null
+    private val activeAudioPlayers = HashMap<String, MediaPlayer>()
+
+    init {
+        viewModelScope.launch {
+            val saved = repository.loadProjects()
+            _uiState.update { it.copy(projects = saved) }
+        }
+    }
+
+    override fun onCleared() {
+        stopPlayback()
+        voiceRecorder.cancel()
+        releaseAudioPlayers()
+        previewCompositor?.release()
+        previewCompositor = null
+        super.onCleared()
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    private fun showToastStatus(msg: String) {
+        _uiState.update { it.copy(statusMessage = msg) }
+    }
+
+    // ---------- Navigation & Projects ----------
+
+    fun createNewProject(title: String, aspectRatio: AspectRatioMode) {
+        val project = VideoProject(
+            title = title.trim().ifBlank { "Studio Project" },
+            aspectRatio = aspectRatio
+        )
+        undoStack.clear()
+        redoStack.clear()
+        val updatedList = listOf(project) + _uiState.value.projects
+        _uiState.update {
+            it.copy(
+                projects = updatedList,
+                activeProject = project,
+                destination = StudioDestination.EDITOR,
+                currentTimeMs = 0L,
+                isPlaying = false,
+                selectedItem = SelectedTrackItem.None,
+                activePanel = EditorPanel.NONE,
+                canUndo = false,
+                canRedo = false,
+                exportSettings = ExportSettings(removeWatermark = false),
+                exportState = ExportState.Idle,
+                watermarkUnlocked = false,
+                previewBitmap = null
+            )
+        }
+        persistProjectsSoon(updatedList)
+        AnalyticsLogger.logProjectCreated(appContext, aspectRatio.label)
+        requestPreviewFrame()
+    }
+
+    fun openProject(project: VideoProject) {
+        stopPlayback()
+        undoStack.clear()
+        redoStack.clear()
+        _uiState.update {
+            it.copy(
+                activeProject = project,
+                destination = StudioDestination.EDITOR,
+                currentTimeMs = 0L,
+                isPlaying = false,
+                selectedItem = project.mainClips.firstOrNull()?.let { c -> SelectedTrackItem.MainClip(c.id) }
+                    ?: SelectedTrackItem.None,
+                activePanel = EditorPanel.NONE,
+                canUndo = false,
+                canRedo = false,
+                exportSettings = ExportSettings(removeWatermark = false),
+                exportState = ExportState.Idle,
+                watermarkUnlocked = false
+            )
+        }
+        loadFilmstripsForProject(project)
+        requestPreviewFrame()
+    }
+
+    fun deleteProject(projectId: String) {
+        val updated = _uiState.value.projects.filterNot { it.id == projectId }
+        _uiState.update { it.copy(projects = updated) }
+        persistProjectsSoon(updated)
+        runCatching { repository.getThumbnailFile(projectId).delete() }
+    }
+
+    fun duplicateProject(project: VideoProject) {
+        val copy = project.copy(
+            id = UUID.randomUUID().toString(),
+            title = "${project.title} Copy",
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis()
+        )
+        val updated = listOf(copy) + _uiState.value.projects
+        _uiState.update { it.copy(projects = updated) }
+        persistProjectsSoon(updated)
+        showToastStatus("Project duplicated")
+    }
+
+    fun goHome() {
+        stopPlayback()
+        cancelVoiceRecording()
+        saveActiveProjectThumbnail()
+        _uiState.update {
+            it.copy(
+                destination = StudioDestination.HOME,
+                activePanel = EditorPanel.NONE,
+                exportState = ExportState.Idle
+            )
+        }
+    }
+
+    fun openExport() {
+        stopPlayback()
+        cancelVoiceRecording()
+        val project = _uiState.value.activeProject ?: return
+        if (project.mainClips.isEmpty()) {
+            showToastStatus("Add at least one video or photo first")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                destination = StudioDestination.EXPORT,
+                activePanel = EditorPanel.NONE,
+                exportState = ExportState.Idle,
+                exportSettings = it.exportSettings.copy(removeWatermark = it.watermarkUnlocked)
+            )
+        }
+    }
+
+    fun backFromExportToEditor() {
+        exportJob?.cancel()
+        exportJob = null
+        _uiState.update {
+            it.copy(
+                destination = StudioDestination.EDITOR,
+                exportState = ExportState.Idle
+            )
+        }
+        requestPreviewFrame()
+    }
+
+    // ---------- Undo / Redo & State Mutator ----------
+
+    private fun updateProject(recordUndo: Boolean = true, transform: (VideoProject) -> VideoProject) {
+        val current = _uiState.value.activeProject ?: return
+        val next = transform(current).copy(updatedAt = System.currentTimeMillis())
+        if (recordUndo && next != current) {
+            undoStack.addLast(current)
+            if (undoStack.size > 30) undoStack.removeFirst()
+            redoStack.clear()
+        }
+        val list = _uiState.value.projects.map { if (it.id == next.id) next else it }
+            .let { mapped -> if (mapped.any { it.id == next.id }) mapped else listOf(next) + mapped }
+            .sortedByDescending { it.updatedAt }
+        _uiState.update {
+            it.copy(
+                activeProject = next,
+                projects = list,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty()
+            )
+        }
+        persistProjectsSoon(list)
+        requestPreviewFrame()
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        val current = _uiState.value.activeProject ?: return
+        val prev = undoStack.removeLast()
+        redoStack.addLast(current)
+        applyRestoredProject(prev)
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        val current = _uiState.value.activeProject ?: return
+        val next = redoStack.removeLast()
+        undoStack.addLast(current)
+        applyRestoredProject(next)
+    }
+
+    private fun applyRestoredProject(project: VideoProject) {
+        val list = _uiState.value.projects.map { if (it.id == project.id) project else it }
+        _uiState.update {
+            it.copy(
+                activeProject = project,
+                projects = list,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                currentTimeMs = it.currentTimeMs.coerceAtMost(project.totalDurationMs)
+            )
+        }
+        persistProjectsSoon(list)
+        requestPreviewFrame()
+    }
+
+    private fun persistProjectsSoon(list: List<VideoProject>) {
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(350L)
+            repository.saveProjects(list)
+        }
+    }
+
+    fun toggleAspectRatio() {
+        val current = _uiState.value.activeProject ?: return
+        val nextMode = if (current.aspectRatio == AspectRatioMode.PORTRAIT_9_16) {
+            AspectRatioMode.LANDSCAPE_16_9
+        } else AspectRatioMode.PORTRAIT_9_16
+        updateProject { it.copy(aspectRatio = nextMode) }
+        showToastStatus("Canvas switched to ${nextMode.label}")
+    }
+
+    fun renameActiveProject(newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        updateProject { it.copy(title = clean) }
+    }
+
+    // ---------- Selection & Inspector ----------
+
+    fun selectItem(item: SelectedTrackItem, openPanel: EditorPanel? = null) {
+        _uiState.update {
+            it.copy(
+                selectedItem = item,
+                activePanel = openPanel ?: when (item) {
+                    is SelectedTrackItem.None -> EditorPanel.NONE
+                    is SelectedTrackItem.Overlay -> if (it.activePanel == EditorPanel.CHROMA_KEY) EditorPanel.CHROMA_KEY else EditorPanel.OVERLAY_PROPS
+                    is SelectedTrackItem.Text -> EditorPanel.TEXT_EDIT
+                    is SelectedTrackItem.Audio -> EditorPanel.VOLUME
+                    else -> it.activePanel
+                }
+            )
+        }
+    }
+
+    fun setActivePanel(panel: EditorPanel) {
+        _uiState.update { it.copy(activePanel = if (it.activePanel == panel) EditorPanel.NONE else panel) }
+    }
+
+    fun closePanel() {
+        _uiState.update { it.copy(activePanel = EditorPanel.NONE) }
+    }
+
+    fun setTimelineZoom(zoom: Float) {
+        _uiState.update { it.copy(timelineZoom = zoom.coerceIn(0.6f, 2.5f)) }
+    }
+
+    // ---------- Media Import ----------
+
+    fun addMainMedia(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingMedia = true) }
+            val newClips = mutableListOf<VideoClip>()
+            for (uri in uris) {
+                val mime = appContext.contentResolver.getType(uri).orEmpty()
+                val isVideo = mime.startsWith("video/")
+                val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
+                val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "jpg")
+                val info = MediaInspector.inspect(appContext, localUri, kind)
+                newClips += VideoClip(
+                    uriString = localUri,
+                    kind = kind,
+                    label = name,
+                    originalDurationMs = info.durationMs,
+                    trimStartMs = 0L,
+                    trimEndMs = info.durationMs
+                )
+                AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = false)
+            }
+            if (newClips.isNotEmpty()) {
+                updateProject { p -> p.copy(mainClips = p.mainClips + newClips) }
+                _uiState.update {
+                    it.copy(selectedItem = SelectedTrackItem.MainClip(newClips.first().id))
+                }
+                newClips.forEach { loadFilmstrip(it) }
+                saveActiveProjectThumbnail()
+            }
+            _uiState.update { it.copy(isImportingMedia = false) }
+        }
+    }
+
+    fun addOverlayMedia(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingMedia = true) }
+            val mime = appContext.contentResolver.getType(uri).orEmpty()
+            val isVideo = mime.startsWith("video/")
+            val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
+            val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "png")
+            val info = MediaInspector.inspect(appContext, localUri, kind)
+            val startAt = _uiState.value.currentTimeMs
+            val projectDur = _uiState.value.activeProject?.mainDurationMs?.coerceAtLeast(5000L) ?: 5000L
+            val dur = info.durationMs.coerceAtMost(projectDur.coerceAtLeast(info.durationMs))
+            val overlay = OverlayLayer(
+                uriString = localUri,
+                kind = kind,
+                label = name,
+                startMs = startAt,
+                endMs = startAt + dur.coerceAtLeast(1500L),
+                sourceTrimStartMs = 0L,
+                sourceDurationMs = info.durationMs,
+                chromaKey = ChromaKeySettings(enabled = false)
+            )
+            updateProject { p -> p.copy(overlays = p.overlays + overlay) }
+            _uiState.update {
+                it.copy(
+                    isImportingMedia = false,
+                    selectedItem = SelectedTrackItem.Overlay(overlay.id),
+                    activePanel = EditorPanel.CHROMA_KEY
+                )
+            }
+            AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = true)
+            showToastStatus("Overlay added — enable Chroma Key below!")
+        }
+    }
+
+    fun addAudioTrack(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingMedia = true) }
+            val (localUri, name) = repository.importMediaToAppStorage(uri, "mp3")
+            val dur = MediaInspector.inspectAudioDurationMs(appContext, localUri)
+            val startAt = _uiState.value.currentTimeMs
+            val maxDur = _uiState.value.activeProject?.mainDurationMs?.takeIf { it > 1000L } ?: dur
+            val track = AudioTrack(
+                uriString = localUri,
+                label = name,
+                isVoiceover = false,
+                startMs = startAt,
+                endMs = startAt + dur.coerceAtMost(maxDur.coerceAtLeast(5000L)),
+                sourceStartMs = 0L,
+                sourceDurationMs = dur,
+                volume = 0.7f
+            )
+            updateProject { p -> p.copy(audioTracks = p.audioTracks + track) }
+            _uiState.update {
+                it.copy(
+                    isImportingMedia = false,
+                    selectedItem = SelectedTrackItem.Audio(track.id),
+                    activePanel = EditorPanel.VOLUME
+                )
+            }
+            showToastStatus("Audio track added")
+        }
+    }
+
+    // ---------- Voiceover Recording ----------
+
+    fun startVoiceRecording() {
+        stopPlayback()
+        if (voiceRecorder.startRecording()) {
+            _uiState.update { it.copy(isRecordingVoice = true, voiceElapsedMs = 0L, voiceAmplitude = 0f) }
+            val t0 = System.currentTimeMillis()
+            voicePollJob?.cancel()
+            voicePollJob = viewModelScope.launch {
+                while (isActive && voiceRecorder.isRecording) {
+                    _uiState.update {
+                        it.copy(
+                            voiceElapsedMs = System.currentTimeMillis() - t0,
+                            voiceAmplitude = voiceRecorder.getAmplitudeNormalized()
+                        )
+                    }
+                    delay(80L)
+                }
+            }
+        } else {
+            showToastStatus("Could not start microphone recorder")
+        }
+    }
+
+    fun stopVoiceRecording() {
+        voicePollJob?.cancel()
+        voicePollJob = null
+        val result = voiceRecorder.stopRecording()
+        _uiState.update { it.copy(isRecordingVoice = false, voiceAmplitude = 0f, voiceElapsedMs = 0L) }
+        if (result != null) {
+            val (uriStr, durMs) = result
+            val startAt = _uiState.value.currentTimeMs
+            val track = AudioTrack(
+                uriString = uriStr,
+                label = "Voiceover",
+                isVoiceover = true,
+                startMs = startAt,
+                endMs = startAt + durMs,
+                sourceStartMs = 0L,
+                sourceDurationMs = durMs,
+                volume = 1f
+            )
+            updateProject { p -> p.copy(audioTracks = p.audioTracks + track) }
+            _uiState.update {
+                it.copy(
+                    selectedItem = SelectedTrackItem.Audio(track.id),
+                    activePanel = EditorPanel.VOLUME
+                )
+            }
+            showToastStatus("Voiceover saved to timeline")
+        }
+    }
+
+    fun cancelVoiceRecording() {
+        voicePollJob?.cancel()
+        voicePollJob = null
+        voiceRecorder.cancel()
+        _uiState.update { it.copy(isRecordingVoice = false, voiceAmplitude = 0f, voiceElapsedMs = 0L) }
+    }
+
+    // ---------- Text & Sticker Actions ----------
+
+    fun addTextLayer(initialText: String = "Your Title") {
+        val startAt = _uiState.value.currentTimeMs
+        val layer = TextLayer(
+            text = initialText,
+            startMs = startAt,
+            endMs = startAt + 4000L
+        )
+        updateProject { p -> p.copy(textLayers = p.textLayers + layer) }
+        _uiState.update {
+            it.copy(
+                selectedItem = SelectedTrackItem.Text(layer.id),
+                activePanel = EditorPanel.TEXT_EDIT
+            )
+        }
+    }
+
+    fun updateSelectedText(transform: (TextLayer) -> TextLayer) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.Text ?: return
+        updateProject(recordUndo = false) { p ->
+            p.copy(textLayers = p.textLayers.map { if (it.id == sel.id) transform(it) else it })
+        }
+    }
+
+    fun addSticker(emoji: String) {
+        val startAt = _uiState.value.currentTimeMs
+        val layer = StickerLayer(
+            emoji = emoji,
+            startMs = startAt,
+            endMs = startAt + 3500L
+        )
+        updateProject { p -> p.copy(stickers = p.stickers + layer) }
+        _uiState.update {
+            it.copy(
+                selectedItem = SelectedTrackItem.Sticker(layer.id),
+                activePanel = EditorPanel.NONE
+            )
+        }
+    }
+
+    fun moveSelectedLayerOnCanvas(dxFraction: Float, dyFraction: Float) {
+        val sel = _uiState.value.selectedItem
+        updateProject(recordUndo = false) { p ->
+            when (sel) {
+                is SelectedTrackItem.Overlay -> p.copy(
+                    overlays = p.overlays.map {
+                        if (it.id == sel.id) it.copy(
+                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
+                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Text -> p.copy(
+                    textLayers = p.textLayers.map {
+                        if (it.id == sel.id) it.copy(
+                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
+                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Sticker -> p.copy(
+                    stickers = p.stickers.map {
+                        if (it.id == sel.id) it.copy(
+                            x = (it.x + dxFraction).coerceIn(0.05f, 0.95f),
+                            y = (it.y + dyFraction).coerceIn(0.05f, 0.95f)
+                        ) else it
+                    }
+                )
+                else -> p
+            }
+        }
+    }
+
+    fun scaleSelectedLayerOnCanvas(zoomMul: Float, rotDelta: Float) {
+        val sel = _uiState.value.selectedItem
+        updateProject(recordUndo = false) { p ->
+            when (sel) {
+                is SelectedTrackItem.Overlay -> p.copy(
+                    overlays = p.overlays.map {
+                        if (it.id == sel.id) it.copy(
+                            scale = (it.scale * zoomMul).coerceIn(0.18f, 1.45f),
+                            rotationDeg = it.rotationDeg + rotDelta
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Text -> p.copy(
+                    textLayers = p.textLayers.map {
+                        if (it.id == sel.id) it.copy(
+                            scale = (it.scale * zoomMul).coerceIn(0.45f, 2.8f),
+                            rotationDeg = it.rotationDeg + rotDelta
+                        ) else it
+                    }
+                )
+                is SelectedTrackItem.Sticker -> p.copy(
+                    stickers = p.stickers.map {
+                        if (it.id == sel.id) it.copy(
+                            scale = (it.scale * zoomMul).coerceIn(0.45f, 2.8f),
+                            rotationDeg = it.rotationDeg + rotDelta
+                        ) else it
+                    }
+                )
+                else -> p
+            }
+        }
+    }
+
+    // ---------- Clip Editing Actions ----------
+
+    fun updateSelectedMainClip(recordUndo: Boolean = false, transform: (VideoClip) -> VideoClip) {
+        val project = _uiState.value.activeProject ?: return
+        val targetId = (uiState.value.selectedItem as? SelectedTrackItem.MainClip)?.id
+            ?: activeMainClipIdAt(_uiState.value.currentTimeMs)
+            ?: project.mainClips.firstOrNull()?.id
+            ?: return
+        updateProject(recordUndo = recordUndo) { p ->
+            p.copy(mainClips = p.mainClips.map { if (it.id == targetId) transform(it) else it })
+        }
+    }
+
+    fun updateSelectedOverlay(recordUndo: Boolean = false, transform: (OverlayLayer) -> OverlayLayer) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.Overlay ?: return
+        val oldEnabled = _uiState.value.activeProject?.overlays?.find { it.id == sel.id }?.chromaKey?.enabled
+        updateProject(recordUndo = recordUndo) { p ->
+            p.copy(overlays = p.overlays.map { if (it.id == sel.id) transform(it) else it })
+        }
+        val newEnabled = _uiState.value.activeProject?.overlays?.find { it.id == sel.id }?.chromaKey?.enabled
+        if (oldEnabled != null && newEnabled != null && oldEnabled != newEnabled) {
+            AnalyticsLogger.logChromaKeyToggled(appContext, newEnabled)
+        }
+    }
+
+    fun updateSelectedAudio(recordUndo: Boolean = false, transform: (AudioTrack) -> AudioTrack) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.Audio ?: return
+        updateProject(recordUndo = recordUndo) { p ->
+            p.copy(audioTracks = p.audioTracks.map { if (it.id == sel.id) transform(it) else it })
+        }
+    }
+
+    fun splitAtPlayhead() {
+        val project = _uiState.value.activeProject ?: return
+        val t = _uiState.value.currentTimeMs
+        var cursor = 0L
+        for ((index, clip) in project.mainClips.withIndex()) {
+            val end = cursor + clip.outputDurationMs
+            if (t > cursor + 250L && t < end - 250L) {
+                val localOut = t - cursor
+                val splitSource = (clip.trimStartMs + (localOut * clip.speed).toLong())
+                    .coerceIn(clip.trimStartMs + 250L, clip.trimEndMs - 250L)
+                val first = clip.copy(trimEndMs = splitSource)
+                val second = clip.copy(
+                    id = UUID.randomUUID().toString(),
+                    trimStartMs = splitSource,
+                    transitionIn = TransitionType.NONE
+                )
+                val mutable = project.mainClips.toMutableList()
+                mutable[index] = first
+                mutable.add(index + 1, second)
+                updateProject { it.copy(mainClips = mutable) }
+                _uiState.update { it.copy(selectedItem = SelectedTrackItem.MainClip(second.id)) }
+                loadFilmstrip(second)
+                showToastStatus("Clip split at playhead")
+                return
+            }
+            cursor = end
+        }
+        showToastStatus("Move playhead inside a clip to split")
+    }
+
+    fun moveSelectedClip(direction: Int) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.MainClip ?: return
+        val project = _uiState.value.activeProject ?: return
+        val idx = project.mainClips.indexOfFirst { it.id == sel.id }
+        val target = idx + direction
+        if (idx < 0 || target !in project.mainClips.indices) return
+        val list = project.mainClips.toMutableList()
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        updateProject { it.copy(mainClips = list) }
+    }
+
+    fun duplicateSelectedItem() {
+        val sel = _uiState.value.selectedItem
+        when (sel) {
+            is SelectedTrackItem.MainClip -> {
+                val project = _uiState.value.activeProject ?: return
+                val idx = project.mainClips.indexOfFirst { it.id == sel.id }
+                if (idx < 0) return
+                val copy = project.mainClips[idx].copy(id = UUID.randomUUID().toString())
+                val list = project.mainClips.toMutableList().apply { add(idx + 1, copy) }
+                updateProject { it.copy(mainClips = list) }
+                _uiState.update { it.copy(selectedItem = SelectedTrackItem.MainClip(copy.id)) }
+                loadFilmstrip(copy)
+            }
+            is SelectedTrackItem.Overlay -> {
+                val p = _uiState.value.activeProject ?: return
+                val src = p.overlays.find { it.id == sel.id } ?: return
+                val copy = src.copy(id = UUID.randomUUID().toString(), x = (src.x + 0.06f).coerceAtMost(0.9f))
+                updateProject { it.copy(overlays = it.overlays + copy) }
+            }
+            is SelectedTrackItem.Text -> {
+                val p = _uiState.value.activeProject ?: return
+                val src = p.textLayers.find { it.id == sel.id } ?: return
+                val copy = src.copy(id = UUID.randomUUID().toString(), y = (src.y - 0.1f).coerceAtLeast(0.15f))
+                updateProject { it.copy(textLayers = it.textLayers + copy) }
+            }
+            else -> Unit
+        }
+    }
+
+    fun deleteSelectedItem() {
+        val sel = _uiState.value.selectedItem
+        if (sel is SelectedTrackItem.None) {
+            showToastStatus("Select a clip or layer on the timeline first")
+            return
+        }
+        updateProject { p ->
+            when (sel) {
+                is SelectedTrackItem.MainClip -> p.copy(mainClips = p.mainClips.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Overlay -> p.copy(overlays = p.overlays.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Text -> p.copy(textLayers = p.textLayers.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Sticker -> p.copy(stickers = p.stickers.filterNot { it.id == sel.id })
+                is SelectedTrackItem.Audio -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == sel.id })
+                SelectedTrackItem.None -> p
+            }
+        }
+        _uiState.update {
+            it.copy(
+                selectedItem = SelectedTrackItem.None,
+                activePanel = EditorPanel.NONE
+            )
+        }
+    }
+
+    fun setOverlayStartEnd(overlayId: String, startMs: Long, endMs: Long) {
+        updateProject(recordUndo = false) { p ->
+            p.copy(overlays = p.overlays.map {
+                if (it.id == overlayId) it.copy(
+                    startMs = startMs.coerceAtLeast(0L),
+                    endMs = endMs.coerceAtLeast(startMs + 500L)
+                ) else it
+            })
+        }
+    }
+
+    fun setTextStartEnd(textId: String, startMs: Long, endMs: Long) {
+        updateProject(recordUndo = false) { p ->
+            p.copy(textLayers = p.textLayers.map {
+                if (it.id == textId) it.copy(
+                    startMs = startMs.coerceAtLeast(0L),
+                    endMs = endMs.coerceAtLeast(startMs + 500L)
+                ) else it
+            })
+        }
+    }
+
+    private fun activeMainClipIdAt(timeMs: Long): String? {
+        val p = _uiState.value.activeProject ?: return null
+        var cursor = 0L
+        for (c in p.mainClips) {
+            val end = cursor + c.outputDurationMs
+            if (timeMs in cursor..end) return c.id
+            cursor = end
+        }
+        return null
+    }
+
+    // ---------- Playback & Scrubbing ----------
+
+    fun seekTo(timeMs: Long) {
+        val maxDur = _uiState.value.activeProject?.totalDurationMs ?: 0L
+        val target = timeMs.coerceIn(0L, maxDur)
+        _uiState.update { it.copy(currentTimeMs = target) }
+        if (!_uiState.value.isPlaying) {
+            requestPreviewFrame()
+        } else {
+            syncAudioPlayback(target)
+        }
+    }
+
+    fun togglePlayback() {
+        if (_uiState.value.isPlaying) {
+            stopPlayback()
+        } else {
+            startPlayback()
+        }
+    }
+
+    fun jumpToStart() = seekTo(0L)
+    fun jumpToEnd() = seekTo(_uiState.value.activeProject?.totalDurationMs ?: 0L)
+
+    private fun startPlayback() {
+        val project = _uiState.value.activeProject ?: return
+        val totalDur = project.totalDurationMs
+        if (totalDur <= 0L) return
+
+        var startPos = _uiState.value.currentTimeMs
+        if (startPos >= totalDur - 100L) startPos = 0L
+        _uiState.update { it.copy(isPlaying = true, currentTimeMs = startPos) }
+
+        syncAudioPlayback(startPos)
+
+        playbackJob?.cancel()
+        playbackJob = viewModelScope.launch {
+            var lastWall = System.currentTimeMillis()
+            var pos = startPos
+            while (isActive && _uiState.value.isPlaying) {
+                val now = System.currentTimeMillis()
+                val dt = (now - lastWall).coerceIn(0L, 120L)
+                lastWall = now
+                pos += dt
+                val maxDur = _uiState.value.activeProject?.totalDurationMs ?: totalDur
+                if (pos >= maxDur) {
+                    _uiState.update { it.copy(currentTimeMs = 0L, isPlaying = false) }
+                    releaseAudioPlayers()
+                    requestPreviewFrame()
+                    break
+                }
+                _uiState.update { it.copy(currentTimeMs = pos) }
+                renderPreviewImmediate(pos)
+                syncAudioPlayback(pos)
+                delay(48L) // ~20fps smooth scrub/composite preview matching exact export output
+            }
+        }
+    }
+
+    fun stopPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
+        releaseAudioPlayers()
+        _uiState.update { it.copy(isPlaying = false) }
+    }
+
+    private fun syncAudioPlayback(timeMs: Long) {
+        val project = _uiState.value.activeProject ?: return
+        val activeIds = mutableSetOf<String>()
+
+        // Main clip audio
+        var cursor = 0L
+        for (clip in project.mainClips) {
+            val end = cursor + clip.outputDurationMs
+            if (clip.kind == MediaKind.VIDEO && !clip.isMuted && timeMs in cursor until end) {
+                activeIds += clip.id
+                ensurePlayerPlaying(
+                    key = clip.id,
+                    uriString = clip.uriString,
+                    seekMs = clip.trimStartMs + ((timeMs - cursor) * clip.speed).toLong(),
+                    volume = clip.volume
+                )
+            }
+            cursor = end
+        }
+        // Overlay audio
+        for (ov in project.overlays) {
+            if (ov.kind == MediaKind.VIDEO && !ov.isMuted && timeMs in ov.startMs until ov.endMs) {
+                activeIds += ov.id
+                ensurePlayerPlaying(
+                    key = ov.id,
+                    uriString = ov.uriString,
+                    seekMs = ov.sourceTrimStartMs + ((timeMs - ov.startMs) % ov.sourceDurationMs.coerceAtLeast(1L)),
+                    volume = ov.volume
+                )
+            }
+        }
+        // Music & voiceover tracks
+        for (tr in project.audioTracks) {
+            if (!tr.isMuted && timeMs in tr.startMs until tr.endMs) {
+                activeIds += tr.id
+                ensurePlayerPlaying(
+                    key = tr.id,
+                    uriString = tr.uriString,
+                    seekMs = tr.sourceStartMs + (timeMs - tr.startMs),
+                    volume = tr.volume
+                )
+            }
+        }
+
+        val toRemove = activeAudioPlayers.keys.filterNot { it in activeIds }
+        toRemove.forEach { key ->
+            activeAudioPlayers.remove(key)?.let { mp ->
+                runCatching { mp.stop() }
+                runCatching { mp.release() }
+            }
+        }
+    }
+
+    private fun ensurePlayerPlaying(key: String, uriString: String, seekMs: Long, volume: Float) {
+        val existing = activeAudioPlayers[key]
+        if (existing != null) {
+            runCatching {
+                existing.setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+                if (!existing.isPlaying) existing.start()
+            }
+            return
+        }
+        runCatching {
+            val mp = MediaPlayer().apply {
+                val uri = Uri.parse(uriString)
+                if (uri.scheme == "file" && uri.path != null) {
+                    setDataSource(uri.path)
+                } else {
+                    setDataSource(appContext, uri)
+                }
+                prepare()
+                seekTo(seekMs.toInt().coerceAtLeast(0))
+                setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+                start()
+            }
+            activeAudioPlayers[key] = mp
+        }
+    }
+
+    private fun releaseAudioPlayers() {
+        activeAudioPlayers.values.forEach { mp ->
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+        activeAudioPlayers.clear()
+    }
+
+    // ---------- Preview Rendering & Filmstrips ----------
+
+    fun requestPreviewFrame() {
+        previewRenderJob?.cancel()
+        previewRenderJob = viewModelScope.launch {
+            renderPreviewImmediate(_uiState.value.currentTimeMs)
+        }
+    }
+
+    private suspend fun renderPreviewImmediate(timeMs: Long) {
+        val project = _uiState.value.activeProject ?: return
+        val showWm = !_uiState.value.watermarkUnlocked
+        val bmp = withContext(Dispatchers.IO) {
+            val (w, h) = when (project.aspectRatio) {
+                AspectRatioMode.PORTRAIT_9_16 -> 432 to 768
+                AspectRatioMode.LANDSCAPE_16_9 -> 768 to 432
+            }
+            val comp = previewCompositor ?: FrameCompositor(appContext, isExport = false).also {
+                previewCompositor = it
+            }
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            comp.renderFrame(canvas, w, h, project, timeMs, showWatermark = showWm)
+            out
+        }
+        _uiState.update { it.copy(previewBitmap = bmp) }
+    }
+
+    private fun loadFilmstripsForProject(project: VideoProject) {
+        project.mainClips.forEach { loadFilmstrip(it) }
+    }
+
+    private fun loadFilmstrip(clip: VideoClip) {
+        if (_uiState.value.filmstrips.containsKey(clip.id)) return
+        viewModelScope.launch {
+            val frames = MediaInspector.extractFilmstrip(
+                appContext, clip.uriString, clip.kind, clip.trimStartMs, clip.trimEndMs, frameCount = 6
+            )
+            if (frames.isNotEmpty()) {
+                _uiState.update { it.copy(filmstrips = it.filmstrips + (clip.id to frames)) }
+            }
+        }
+    }
+
+    private fun saveActiveProjectThumbnail() {
+        val project = _uiState.value.activeProject ?: return
+        if (project.mainClips.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val comp = FrameCompositor(appContext, isExport = false)
+            try {
+                val (w, h) = when (project.aspectRatio) {
+                    AspectRatioMode.PORTRAIT_9_16 -> 270 to 480
+                    AspectRatioMode.LANDSCAPE_16_9 -> 480 to 270
+                }
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                comp.renderFrame(Canvas(bmp), w, h, project, 0L, showWatermark = false)
+                val file: File = repository.getThumbnailFile(project.id)
+                file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                bmp.recycle()
+                val updated = project.copy(thumbnailPath = file.absolutePath)
+                val list = _uiState.value.projects.map { if (it.id == updated.id) updated else it }
+                _uiState.update {
+                    it.copy(
+                        projects = list,
+                        activeProject = if (it.activeProject?.id == updated.id) updated else it.activeProject
+                    )
+                }
+                repository.saveProjects(list)
+            } finally {
+                comp.release()
+            }
+        }
+    }
+
+    // ---------- Export & Rewarded Watermark Removal ----------
+
+    fun updateExportSettings(transform: (ExportSettings) -> ExportSettings) {
+        _uiState.update {
+            val updated = transform(it.exportSettings)
+            // Keep watermark unlocked flag strictly enforced
+            it.copy(exportSettings = updated.copy(removeWatermark = if (it.watermarkUnlocked) updated.removeWatermark else false))
+        }
+    }
+
+    fun onWatermarkRewardEarned() {
+        _uiState.update {
+            it.copy(
+                watermarkUnlocked = true,
+                exportSettings = it.exportSettings.copy(removeWatermark = true),
+                statusMessage = "Watermark removed for this export!"
+            )
+        }
+        AnalyticsLogger.logWatermarkRewardUnlocked(appContext)
+        requestPreviewFrame()
+    }
+
+    fun startExport() {
+        val project = _uiState.value.activeProject ?: return
+        val settings = _uiState.value.exportSettings.copy(
+            removeWatermark = _uiState.value.watermarkUnlocked
+        )
+        exportJob?.cancel()
+        exportJob = viewModelScope.launch {
+            _uiState.update { it.copy(exportState = ExportState.Exporting(0f, "Starting encoder...")) }
+            val result = VideoExportEngine.exportProject(
+                context = appContext,
+                project = project,
+                settings = settings,
+                onProgress = { pct, stage ->
+                    _uiState.update { it.copy(exportState = ExportState.Exporting(pct, stage)) }
+                }
+            )
+            _uiState.update { it.copy(exportState = result) }
+            if (result is ExportState.Success) {
+                AnalyticsLogger.logExportCompleted(
+                    appContext,
+                    settings.resolution.label,
+                    project.aspectRatio.label,
+                    settings.removeWatermark
+                )
+            }
+        }
+    }
+
+    fun cancelExport() {
+        exportJob?.cancel()
+        exportJob = null
+        _uiState.update { it.copy(exportState = ExportState.Idle, statusMessage = "Export cancelled") }
+    }
+}

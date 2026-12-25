@@ -1,6 +1,6 @@
 {
   "name": "OmniTools",
-  "description": "All-in-one multi-utility toolbox with design, creator, business, and daily tools",
+  "description": "Pro multi-track video editor with 9:16 & 16:9 canvas, chroma key, overlays, text, filters, voiceover, and HD MP4 export",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
