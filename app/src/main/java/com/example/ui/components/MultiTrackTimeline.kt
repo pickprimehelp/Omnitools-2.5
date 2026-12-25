@@ -503,10 +503,26 @@ private fun MainClipBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (clip.isMuted) {
-                Icon(Icons.Rounded.VolumeOff, contentDescription = "Muted", tint = Color(0xFFFF8A80), modifier = Modifier.size(11.dp))
-            } else if (clip.speed != 1f) {
-                Text("${clip.speed}x", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = KineYellow)
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (clip.chromaKey.enabled) {
+                    Text(
+                        "CK",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFF4ADE80)
+                    )
+                }
+                if (clip.isReversed) {
+                    Text(
+                        "REV",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFFFF8A65)
+                    )
+                }
+                if (clip.isMuted) {
+                    Icon(Icons.Rounded.VolumeOff, contentDescription = "Muted", tint = Color(0xFFFF8A80), modifier = Modifier.size(11.dp))
+                } else if (clip.speed != 1f) {
+                    Text("${clip.speed}x", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold), color = KineYellow)
+                }
             }
         }
     }
@@ -638,6 +654,14 @@ private fun StickerTrackChip(
         Icon(Icons.Rounded.EmojiEmotions, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(4.dp))
         Text(layer.emoji, fontSize = 11.sp)
+        if (layer.keyframes.isNotEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "◆${layer.keyframes.size}",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
+                color = KineYellow
+            )
+        }
     }
 }
 

@@ -126,7 +126,13 @@ data class VideoClip(
     val panZoomEnabled: Boolean = false,
     val endScale: Float = 1.25f,
     val endOffsetX: Float = 0f,
-    val endOffsetY: Float = 0f
+    val endOffsetY: Float = 0f,
+    val chromaKey: ChromaKeySettings = ChromaKeySettings(),
+    val chromaBgColorHex: Int = 0xFF0A0C10.toInt(),
+    val chromaBgImageUri: String? = null,
+    val isReversed: Boolean = false,
+    val originalUriString: String? = null,
+    val reversedUriString: String? = null
 ) {
     val trimmedSourceDurationMs: Long
         get() = (trimEndMs - trimStartMs).coerceAtLeast(300L)
@@ -189,7 +195,9 @@ data class StickerLayer(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val opacity: Float = 1f,
-    val animation: TextAnimation = TextAnimation.POP
+    val animation: TextAnimation = TextAnimation.POP,
+    val flipH: Boolean = false,
+    val keyframes: List<LayerKeyframe> = emptyList()
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
 }
@@ -327,7 +335,8 @@ enum class EditorPanel {
     EFFECT_EDIT,
     HANDWRITING,
     BLEND_MODE,
-    PAN_ZOOM
+    PAN_ZOOM,
+    STICKER_EDIT
 }
 
 fun formatTimecode(ms: Long): String {

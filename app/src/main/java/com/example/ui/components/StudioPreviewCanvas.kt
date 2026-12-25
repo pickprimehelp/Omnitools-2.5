@@ -277,8 +277,9 @@ fun StudioPreviewCanvas(
             }
 
             // Active Chroma Key indicator badge
-            val hasChromaOverlay = project.overlays.any { it.chromaKey.enabled }
-            if (hasChromaOverlay && project.mainClips.isNotEmpty()) {
+            val hasChromaActive = project.mainClips.any { it.chromaKey.enabled } ||
+                project.overlays.any { it.chromaKey.enabled }
+            if (hasChromaActive && project.mainClips.isNotEmpty()) {
                 Surface(
                     color = Color(0xFF00D100).copy(alpha = 0.2f),
                     shape = RoundedCornerShape(50),

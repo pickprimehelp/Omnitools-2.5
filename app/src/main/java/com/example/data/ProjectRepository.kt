@@ -148,6 +148,16 @@ class ProjectRepository(private val context: Context) {
         put("endScale", c.endScale.toDouble())
         put("endOffsetX", c.endOffsetX.toDouble())
         put("endOffsetY", c.endOffsetY.toDouble())
+        put("chromaEnabled", c.chromaKey.enabled)
+        put("chromaColor", c.chromaKey.keyColorHex)
+        put("chromaSimilarity", c.chromaKey.similarity.toDouble())
+        put("chromaSmoothness", c.chromaKey.smoothness.toDouble())
+        put("chromaSpill", c.chromaKey.spillSuppression.toDouble())
+        put("chromaBgColorHex", c.chromaBgColorHex)
+        put("chromaBgImageUri", c.chromaBgImageUri ?: JSONObject.NULL)
+        put("isReversed", c.isReversed)
+        put("originalUriString", c.originalUriString ?: JSONObject.NULL)
+        put("reversedUriString", c.reversedUriString ?: JSONObject.NULL)
     }
 
     private fun overlayToJson(o: OverlayLayer): JSONObject = JSONObject().apply {
@@ -242,6 +252,8 @@ class ProjectRepository(private val context: Context) {
         put("rotationDeg", s.rotationDeg.toDouble())
         put("opacity", s.opacity.toDouble())
         put("animation", s.animation.name)
+        put("flipH", s.flipH)
+        put("keyframes", keyframesToJson(s.keyframes))
     }
 
     private fun audioToJson(a: AudioTrack): JSONObject = JSONObject().apply {
@@ -326,7 +338,19 @@ class ProjectRepository(private val context: Context) {
             panZoomEnabled = j.optBoolean("panZoomEnabled", false),
             endScale = j.optDouble("endScale", 1.25).toFloat(),
             endOffsetX = j.optDouble("endOffsetX", 0.0).toFloat(),
-            endOffsetY = j.optDouble("endOffsetY", 0.0).toFloat()
+            endOffsetY = j.optDouble("endOffsetY", 0.0).toFloat(),
+            chromaKey = ChromaKeySettings(
+                enabled = j.optBoolean("chromaEnabled", false),
+                keyColorHex = j.optInt("chromaColor", 0xFF00D100.toInt()),
+                similarity = j.optDouble("chromaSimilarity", 0.38).toFloat(),
+                smoothness = j.optDouble("chromaSmoothness", 0.16).toFloat(),
+                spillSuppression = j.optDouble("chromaSpill", 0.45).toFloat()
+            ),
+            chromaBgColorHex = j.optInt("chromaBgColorHex", 0xFF0A0C10.toInt()),
+            chromaBgImageUri = if (j.isNull("chromaBgImageUri")) null else j.optString("chromaBgImageUri").takeIf { it.isNotBlank() },
+            isReversed = j.optBoolean("isReversed", false),
+            originalUriString = if (j.isNull("originalUriString")) null else j.optString("originalUriString").takeIf { it.isNotBlank() },
+            reversedUriString = if (j.isNull("reversedUriString")) null else j.optString("reversedUriString").takeIf { it.isNotBlank() }
         )
     }.getOrNull()
 
@@ -439,7 +463,9 @@ class ProjectRepository(private val context: Context) {
             scale = j.optDouble("scale", 1.0).toFloat(),
             rotationDeg = j.optDouble("rotationDeg", 0.0).toFloat(),
             opacity = j.optDouble("opacity", 1.0).toFloat(),
-            animation = enumOrDefault(j.optString("animation"), TextAnimation.POP)
+            animation = enumOrDefault(j.optString("animation"), TextAnimation.POP),
+            flipH = j.optBoolean("flipH", false),
+            keyframes = parseKeyframes(j.optJSONArray("keyframes"))
         )
     }.getOrNull()
 

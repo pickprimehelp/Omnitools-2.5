@@ -308,7 +308,7 @@ object VideoExportEngine {
     /**
      * Minimal EGL14 + GLES20 quad blitter that uploads RGBA Bitmaps cleanly to MediaCodec's InputSurface.
      */
-    private class EglBitmapBlitter(surface: Surface, private val width: Int, private val height: Int) {
+    internal class EglBitmapBlitter(surface: Surface, private val width: Int, private val height: Int) {
         private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
         private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
         private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE

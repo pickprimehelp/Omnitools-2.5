@@ -47,12 +47,15 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +87,7 @@ import com.example.ui.components.MultiTrackTimeline
 import com.example.ui.components.OverlayPropsPanel
 import com.example.ui.components.PanZoomPanel
 import com.example.ui.components.SpeedPanel
+import com.example.ui.components.StickerEditPanel
 import com.example.ui.components.StickerPickerPanel
 import com.example.ui.components.StudioPreviewCanvas
 import com.example.ui.components.TextEditorPanel
@@ -115,6 +119,7 @@ fun EditorScreen(
 
     var showLayerMenu by remember { mutableStateOf(false) }
     var expandTimeline by remember { mutableStateOf(false) }
+    var chromaTargetMain by remember { mutableStateOf(true) }
 
     BackHandler {
         when {
@@ -134,7 +139,16 @@ fun EditorScreen(
     val overlayMediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) viewModel.addOverlayMedia(uri)
+        if (uri != null) {
+            chromaTargetMain = false
+            viewModel.addOverlayMedia(uri)
+        }
+    }
+
+    val chromaBgImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.setMainClipChromaBgImage(uri)
     }
 
     val audioPicker = rememberLauncherForActivityResult(
@@ -177,12 +191,25 @@ fun EditorScreen(
     }
     val openChromaQuick = {
         showLayerMenu = false
-        if (project.overlays.isEmpty()) {
-            openOverlayPicker()
-        } else {
-            val targetId = (state.selectedItem as? SelectedTrackItem.Overlay)?.id
-                ?: project.overlays.first().id
-            viewModel.selectItem(SelectedTrackItem.Overlay(targetId), EditorPanel.CHROMA_KEY)
+        when {
+            state.selectedItem is SelectedTrackItem.Overlay -> {
+                chromaTargetMain = false
+                viewModel.setActivePanel(EditorPanel.CHROMA_KEY)
+            }
+            project.mainClips.isNotEmpty() -> {
+                chromaTargetMain = true
+                val clipId = (state.selectedItem as? SelectedTrackItem.MainClip)?.id
+                    ?: project.mainClips.first().id
+                viewModel.selectItem(SelectedTrackItem.MainClip(clipId), EditorPanel.CHROMA_KEY)
+            }
+            project.overlays.isNotEmpty() -> {
+                chromaTargetMain = false
+                viewModel.selectItem(SelectedTrackItem.Overlay(project.overlays.first().id), EditorPanel.CHROMA_KEY)
+            }
+            else -> {
+                Toast.makeText(context, "Add your green-screen video first!", Toast.LENGTH_SHORT).show()
+                openMainPicker()
+            }
         }
     }
 
@@ -198,13 +225,18 @@ fun EditorScreen(
     val selectedText = (state.selectedItem as? SelectedTrackItem.Text)?.let { sel ->
         project.textLayers.find { it.id == sel.id }
     }
+    val selectedSticker = (state.selectedItem as? SelectedTrackItem.Sticker)?.let { sel ->
+        project.stickers.find { it.id == sel.id }
+    } ?: project.stickers.firstOrNull()
     val selectedAudio = (state.selectedItem as? SelectedTrackItem.Audio)?.let { sel ->
         project.audioTracks.find { it.id == sel.id }
     }
     val isDrawingMode = state.activePanel == EditorPanel.HANDWRITING
 
     val hasSelection = state.selectedItem !is SelectedTrackItem.None
-    val canKeyframe = state.selectedItem is SelectedTrackItem.Overlay || state.selectedItem is SelectedTrackItem.Text
+    val canKeyframe = state.selectedItem is SelectedTrackItem.Overlay ||
+        state.selectedItem is SelectedTrackItem.Text ||
+        state.selectedItem is SelectedTrackItem.Sticker
     val toggleOrientation = {
         val act = context as? android.app.Activity
         if (act != null) {
@@ -339,6 +371,10 @@ fun EditorScreen(
                                 onChromaQuickOpen = openChromaQuick,
                                 onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
                                 onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
+                                onReverseClip = { viewModel.reverseSelectedClip() },
+                                onFlipSticker = { viewModel.updateSelectedSticker { it.copy(flipH = !it.flipH) } },
+                                isMainClipReversed = selectedMainClip?.isReversed == true,
+                                isMainClipChromaEnabled = selectedMainClip?.chromaKey?.enabled == true,
                                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp)
                             )
                         } else {
@@ -522,6 +558,10 @@ fun EditorScreen(
                             onChromaQuickOpen = openChromaQuick,
                             onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
                             onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
+                            onReverseClip = { viewModel.reverseSelectedClip() },
+                            onFlipSticker = { viewModel.updateSelectedSticker { it.copy(flipH = !it.flipH) } },
+                            isMainClipReversed = selectedMainClip?.isReversed == true,
+                            isMainClipChromaEnabled = selectedMainClip?.chromaKey?.enabled == true,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -629,9 +669,30 @@ fun EditorScreen(
                 ) {
                     when (state.activePanel) {
                         EditorPanel.CHROMA_KEY -> ChromaKeyPanel(
+                            mainClip = selectedMainClip,
                             overlay = selectedOverlay,
+                            targetMainClip = chromaTargetMain,
+                            onSelectTargetMain = { chromaTargetMain = it },
                             onAddOverlayMedia = openOverlayPicker,
-                            onUpdateChroma = { ck ->
+                            onPickBgImage = {
+                                chromaBgImagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onClearBgImage = { viewModel.clearMainClipChromaBgImage() },
+                            onUpdateMainChroma = { ck ->
+                                viewModel.updateSelectedMainClip(recordUndo = false) { it.copy(chromaKey = ck) }
+                            },
+                            onUpdateMainBgColor = { col ->
+                                viewModel.updateSelectedMainClip(recordUndo = false) {
+                                    it.copy(
+                                        chromaKey = it.chromaKey.copy(enabled = true),
+                                        chromaBgColorHex = col,
+                                        chromaBgImageUri = null
+                                    )
+                                }
+                            },
+                            onUpdateOverlayChroma = { ck ->
                                 viewModel.updateSelectedOverlay(recordUndo = false) { it.copy(chromaKey = ck) }
                             },
                             onClose = viewModel::closePanel
@@ -687,6 +748,13 @@ fun EditorScreen(
                         )
                         EditorPanel.STICKER_PICK -> StickerPickerPanel(
                             onPickSticker = viewModel::addSticker,
+                            onClose = viewModel::closePanel
+                        )
+                        EditorPanel.STICKER_EDIT -> StickerEditPanel(
+                            sticker = selectedSticker,
+                            onUpdateSticker = viewModel::updateSelectedSticker,
+                            onAddKeyframe = viewModel::addKeyframeForSelectedLayer,
+                            onClearKeyframes = viewModel::clearKeyframesForSelectedLayer,
                             onClose = viewModel::closePanel
                         )
                         EditorPanel.VOICEOVER -> VoiceoverPanel(
@@ -761,6 +829,45 @@ fun EditorScreen(
                     )
             )
         }
+    }
+
+    if (state.isReversing) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = StudioSurface,
+            title = {
+                Text(
+                    text = "Reversing Video",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = state.reverseStage.ifBlank { "Processing frames..." },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioTextSecondary
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.reverseProgress.coerceIn(0f, 1f) },
+                        color = KineYellow,
+                        trackColor = StudioCard,
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Text(
+                        text = "${(state.reverseProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = KineYellow
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.cancelReverse() }) {
+                    Text("Cancel", color = CinemaCrimson, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

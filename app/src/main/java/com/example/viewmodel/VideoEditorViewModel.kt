@@ -12,6 +12,7 @@ import com.example.data.ProjectRepository
 import com.example.engine.FrameCompositor
 import com.example.engine.MediaInspector
 import com.example.engine.VideoExportEngine
+import com.example.engine.VideoReverseEngine
 import com.example.engine.VoiceoverRecorder
 import com.example.model.AspectRatioMode
 import com.example.model.AudioTrack
@@ -73,6 +74,9 @@ data class StudioUiState(
     val drawingColorHex: Int = 0xFFFF403A.toInt(),
     val drawingBrushWidth: Float = 12f,
     val activeStrokePoints: List<DrawPoint> = emptyList(),
+    val isReversing: Boolean = false,
+    val reverseProgress: Float = 0f,
+    val reverseStage: String = "",
     val statusMessage: String? = null
 )
 
@@ -90,6 +94,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     private var playbackJob: Job? = null
     private var previewRenderJob: Job? = null
     private var exportJob: Job? = null
+    private var reverseJob: Job? = null
     private var voicePollJob: Job? = null
     private var saveJob: Job? = null
 
@@ -346,6 +351,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                     is SelectedTrackItem.Effect -> EditorPanel.EFFECT_EDIT
                     is SelectedTrackItem.Drawing -> EditorPanel.HANDWRITING
                     is SelectedTrackItem.Text -> EditorPanel.TEXT_EDIT
+                    is SelectedTrackItem.Sticker -> EditorPanel.STICKER_EDIT
                     is SelectedTrackItem.Audio -> EditorPanel.VOLUME
                     else -> it.activePanel
                 }
@@ -559,9 +565,132 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update {
             it.copy(
                 selectedItem = SelectedTrackItem.Sticker(layer.id),
-                activePanel = EditorPanel.NONE
+                activePanel = EditorPanel.STICKER_EDIT
             )
         }
+        showToastStatus("Sticker added — drag/pinch on video or adjust below")
+    }
+
+    fun updateSelectedSticker(transform: (StickerLayer) -> StickerLayer) {
+        val sel = _uiState.value.selectedItem as? SelectedTrackItem.Sticker ?: return
+        updateProject(recordUndo = false) { p ->
+            p.copy(stickers = p.stickers.map { if (it.id == sel.id) transform(it) else it })
+        }
+    }
+
+    fun setMainClipChromaBgImage(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingMedia = true) }
+            val (localUri, _) = repository.importMediaToAppStorage(uri, "jpg")
+            updateSelectedMainClip(recordUndo = true) { clip ->
+                clip.copy(
+                    chromaKey = clip.chromaKey.copy(enabled = true),
+                    chromaBgImageUri = localUri
+                )
+            }
+            _uiState.update { it.copy(isImportingMedia = false) }
+            showToastStatus("Background photo applied behind green screen!")
+        }
+    }
+
+    fun clearMainClipChromaBgImage() {
+        updateSelectedMainClip(recordUndo = true) { it.copy(chromaBgImageUri = null) }
+        showToastStatus("Background photo removed")
+    }
+
+    fun reverseSelectedClip() {
+        val project = _uiState.value.activeProject ?: return
+        val targetId = (_uiState.value.selectedItem as? SelectedTrackItem.MainClip)?.id
+            ?: activeMainClipIdAt(_uiState.value.currentTimeMs)
+            ?: project.mainClips.firstOrNull()?.id
+            ?: run {
+                showToastStatus("Select a video clip to reverse")
+                return
+            }
+        val clip = project.mainClips.find { it.id == targetId } ?: return
+        if (clip.kind != MediaKind.VIDEO) {
+            showToastStatus("Reverse works on video clips only")
+            return
+        }
+
+        // Fast instant toggle back to forward original if already reversed
+        if (clip.isReversed) {
+            val origUri = clip.originalUriString ?: return
+            updateProject(recordUndo = true) { p ->
+                p.copy(mainClips = p.mainClips.map {
+                    if (it.id == clip.id) it.copy(uriString = origUri, isReversed = false) else it
+                })
+            }
+            _uiState.update { it.copy(filmstrips = it.filmstrips - clip.id) }
+            _uiState.value.activeProject?.mainClips?.find { it.id == clip.id }?.let { loadFilmstrip(it) }
+            showToastStatus("Restored normal forward playback")
+            return
+        }
+
+        // Fast instant toggle to cached reversed MP4 if already generated once
+        val cachedRev = clip.reversedUriString
+        if (!cachedRev.isNullOrBlank() && File(Uri.parse(cachedRev).path ?: "").exists()) {
+            updateProject(recordUndo = true) { p ->
+                p.copy(mainClips = p.mainClips.map {
+                    if (it.id == clip.id) it.copy(uriString = cachedRev, isReversed = true) else it
+                })
+            }
+            _uiState.update { it.copy(filmstrips = it.filmstrips - clip.id) }
+            _uiState.value.activeProject?.mainClips?.find { it.id == clip.id }?.let { loadFilmstrip(it) }
+            showToastStatus("Video reversed!")
+            return
+        }
+
+        stopPlayback()
+        reverseJob?.cancel()
+        reverseJob = viewModelScope.launch {
+            _uiState.update { it.copy(isReversing = true, reverseProgress = 0.02f, reverseStage = "Preparing reverse engine...") }
+            val result = VideoReverseEngine.reverseClip(
+                context = appContext,
+                clip = clip,
+                onProgress = { pct, stage ->
+                    _uiState.update { it.copy(reverseProgress = pct, reverseStage = stage) }
+                }
+            )
+            when (result) {
+                is VideoReverseEngine.ReverseResult.Success -> {
+                    val orig = clip.originalUriString ?: clip.uriString
+                    updateProject(recordUndo = true) { p ->
+                        p.copy(mainClips = p.mainClips.map {
+                            if (it.id == clip.id) it.copy(
+                                uriString = result.reversedUriString,
+                                originalUriString = orig,
+                                reversedUriString = result.reversedUriString,
+                                isReversed = true,
+                                originalDurationMs = result.durationMs,
+                                trimStartMs = 0L,
+                                trimEndMs = result.durationMs
+                            ) else it
+                        })
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isReversing = false,
+                            reverseProgress = 0f,
+                            reverseStage = "",
+                            filmstrips = it.filmstrips - clip.id
+                        )
+                    }
+                    _uiState.value.activeProject?.mainClips?.find { it.id == clip.id }?.let { loadFilmstrip(it) }
+                    showToastStatus("Video reversed successfully!")
+                }
+                is VideoReverseEngine.ReverseResult.Error -> {
+                    _uiState.update { it.copy(isReversing = false, reverseProgress = 0f, reverseStage = "") }
+                    showToastStatus(result.message)
+                }
+            }
+        }
+    }
+
+    fun cancelReverse() {
+        reverseJob?.cancel()
+        reverseJob = null
+        _uiState.update { it.copy(isReversing = false, reverseProgress = 0f, reverseStage = "", statusMessage = "Reverse cancelled") }
     }
 
     // ---------- FX Effect & Handwriting Actions ----------
@@ -723,7 +852,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 is SelectedTrackItem.Sticker -> p.copy(
                     stickers = p.stickers.map {
                         if (it.id == sel.id) it.copy(
-                            scale = (it.scale * zoomMul).coerceIn(0.45f, 2.8f),
+                            scale = (it.scale * zoomMul).coerceIn(0.25f, 3.5f),
                             rotationDeg = it.rotationDeg + rotDelta
                         ) else it
                     }
@@ -927,6 +1056,16 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                 )
+                is SelectedTrackItem.Sticker -> p.copy(
+                    stickers = p.stickers.map { st ->
+                        if (st.id != sel.id) st else {
+                            val offset = (t - st.startMs).coerceIn(0L, st.durationMs)
+                            val kf = LayerKeyframe(offset, st.x, st.y, st.scale, st.rotationDeg)
+                            val updated = st.keyframes.filterNot { kotlin.math.abs(it.offsetMs - offset) < 120L } + kf
+                            st.copy(keyframes = updated.sortedBy { it.offsetMs })
+                        }
+                    }
+                )
                 else -> p
             }
         }
@@ -942,6 +1081,9 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 is SelectedTrackItem.Text -> p.copy(
                     textLayers = p.textLayers.map { if (it.id == sel.id) it.copy(keyframes = emptyList()) else it }
+                )
+                is SelectedTrackItem.Sticker -> p.copy(
+                    stickers = p.stickers.map { if (it.id == sel.id) it.copy(keyframes = emptyList()) else it }
                 )
                 else -> p
             }
@@ -985,6 +1127,13 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 val src = p.textLayers.find { it.id == sel.id } ?: return
                 val copy = src.copy(id = UUID.randomUUID().toString(), y = (src.y - 0.1f).coerceAtLeast(0.15f))
                 updateProject { it.copy(textLayers = it.textLayers + copy) }
+            }
+            is SelectedTrackItem.Sticker -> {
+                val p = _uiState.value.activeProject ?: return
+                val src = p.stickers.find { it.id == sel.id } ?: return
+                val copy = src.copy(id = UUID.randomUUID().toString(), x = (src.x + 0.08f).coerceAtMost(0.9f))
+                updateProject { it.copy(stickers = it.stickers + copy) }
+                _uiState.update { it.copy(selectedItem = SelectedTrackItem.Sticker(copy.id)) }
             }
             else -> Unit
         }

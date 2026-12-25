@@ -182,8 +182,16 @@ class FrameCompositor(
             }
 
             val clipProg = (localOutMs.toFloat() / clip.outputDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-            val bmp = fetchFrame(clip.uriString, clip.kind, sourceMs, maxFrameDim)
-            if (bmp != null) {
+            val rawBmp = fetchFrame(clip.uriString, clip.kind, sourceMs, maxFrameDim)
+            if (rawBmp != null) {
+                val effectiveMainKey = if (isExport) clip.chromaKey.copy(showMask = false) else clip.chromaKey
+                if (effectiveMainKey.enabled && !effectiveMainKey.showMask) {
+                    drawClipChromaBackground(canvas, width, height, clip, maxFrameDim)
+                }
+                val bmp = if (effectiveMainKey.enabled) {
+                    ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveMainKey, useReusableBuffer = isExport)
+                } else rawBmp
+
                 when {
                     transProgress >= 1f -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                     clip.transitionIn == TransitionType.FADE -> {
@@ -202,6 +210,7 @@ class FrameCompositor(
                     }
                     else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                 }
+                if (!isExport && bmp !== rawBmp) bmp.recycle()
             }
         }
 
@@ -295,6 +304,34 @@ class FrameCompositor(
             val r = retrieverFor(uriString) ?: return null
             MediaInspector.getVideoFrame(r, timeMs, maxDim, exact = false)
         }
+    }
+
+    private fun drawClipChromaBackground(
+        canvas: Canvas,
+        cw: Int,
+        ch: Int,
+        clip: VideoClip,
+        maxDim: Int
+    ) {
+        val bgUri = clip.chromaBgImageUri
+        if (!bgUri.isNullOrBlank()) {
+            val bgBmp = fetchFrame(bgUri, MediaKind.IMAGE, 0L, maxDim)
+            if (bgBmp != null) {
+                val bw = bgBmp.width.toFloat().coerceAtLeast(1f)
+                val bh = bgBmp.height.toFloat().coerceAtLeast(1f)
+                val coverScale = max(cw / bw, ch / bh)
+                drawMatrix.reset()
+                drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
+                drawMatrix.postScale(coverScale, coverScale)
+                drawMatrix.postTranslate(cw / 2f, ch / 2f)
+                paint.reset()
+                paint.isAntiAlias = true
+                paint.isFilterBitmap = true
+                canvas.drawBitmap(bgBmp, drawMatrix, paint)
+                return
+            }
+        }
+        canvas.drawColor(clip.chromaBgColorHex)
     }
 
     private fun drawMainClip(
@@ -586,19 +623,18 @@ class FrameCompositor(
         sticker: StickerLayer,
         timeMs: Long
     ) {
-        val anim = computeAnimValues(
-            sticker.animation,
-            (timeMs - sticker.startMs).coerceAtLeast(0L),
-            sticker.durationMs
-        )
-        val baseSize = min(cw, ch) * 0.14f * sticker.scale.coerceIn(0.4f, 3f) * anim.scaleMul
+        val localMs = (timeMs - sticker.startMs).coerceAtLeast(0L)
+        val anim = computeAnimValues(sticker.animation, localMs, sticker.durationMs)
+        val kf = interpolateKeyframes(sticker.keyframes, localMs, sticker.x, sticker.y, sticker.scale, sticker.rotationDeg)
+        val baseSize = min(cw, ch) * 0.14f * kf[2].coerceIn(0.25f, 3.5f) * anim.scaleMul
         stickerPaint.textSize = baseSize
         stickerPaint.alpha = (sticker.opacity.coerceIn(0f, 1f) * anim.alpha * 255).toInt()
         val fm = stickerPaint.fontMetrics
         val baseline = -(fm.ascent + fm.descent) / 2f
         canvas.save()
-        canvas.translate(cw * (sticker.x + anim.txFrac), ch * (sticker.y + anim.tyFrac))
-        canvas.rotate(sticker.rotationDeg + anim.rotOffset)
+        canvas.translate(cw * (kf[0] + anim.txFrac), ch * (kf[1] + anim.tyFrac))
+        canvas.rotate(kf[3] + anim.rotOffset)
+        if (sticker.flipH) canvas.scale(-1f, 1f)
         canvas.drawText(sticker.emoji, 0f, baseline, stickerPaint)
         canvas.restore()
     }

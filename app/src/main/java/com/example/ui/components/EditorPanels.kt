@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PauseCircleOutline
@@ -70,6 +71,7 @@ import com.example.model.EffectLayer
 import com.example.model.EffectType
 import com.example.model.OverlayBlendMode
 import com.example.model.OverlayLayer
+import com.example.model.StickerLayer
 import com.example.model.TextAnimation
 import com.example.model.TextFontStyle
 import com.example.model.TextLayer
@@ -140,11 +142,34 @@ private fun LabeledSlider(
 
 @Composable
 fun ChromaKeyPanel(
+    mainClip: VideoClip?,
     overlay: OverlayLayer?,
+    targetMainClip: Boolean,
+    onSelectTargetMain: (Boolean) -> Unit,
     onAddOverlayMedia: () -> Unit,
-    onUpdateChroma: (ChromaKeySettings) -> Unit,
+    onPickBgImage: () -> Unit,
+    onClearBgImage: () -> Unit,
+    onUpdateMainChroma: (ChromaKeySettings) -> Unit,
+    onUpdateMainBgColor: (Int) -> Unit,
+    onUpdateOverlayChroma: (ChromaKeySettings) -> Unit,
     onClose: () -> Unit
 ) {
+    val activeCk: ChromaKeySettings? = if (targetMainClip) mainClip?.chromaKey else overlay?.chromaKey
+    val updateActive: (ChromaKeySettings) -> Unit = { next ->
+        if (targetMainClip) onUpdateMainChroma(next) else onUpdateOverlayChroma(next)
+    }
+
+    val bgPresets = listOf(
+        0xFF0A0C10.toInt() to "Dark",
+        0xFF000000.toInt() to "Black",
+        0xFFFFFFFF.toInt() to "White",
+        0xFF0047AB.toInt() to "Studio",
+        0xFF0EA5E9.toInt() to "Sky",
+        0xFF7C3AED.toInt() to "Purple",
+        0xFFDC2626.toInt() to "Red",
+        0xFFF59E0B.toInt() to "Gold"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -158,35 +183,65 @@ fun ChromaKeyPanel(
             accent = Color(0xFF4ADE80),
             onClose = onClose,
             trailing = {
-                if (overlay != null) {
-                    IconButton(onClick = { onUpdateChroma(ChromaKeySettings(enabled = overlay.chromaKey.enabled)) }) {
+                if (activeCk != null) {
+                    IconButton(onClick = { updateActive(ChromaKeySettings(enabled = activeCk.enabled)) }) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset chroma key", tint = StudioTextSecondary, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         )
 
-        if (overlay == null) {
+        // Target Switcher: Main Video vs Overlay Layer
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = targetMainClip,
+                onClick = { onSelectTargetMain(true) },
+                label = { Text("Main Video", maxLines = 1, fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF16A34A).copy(alpha = 0.35f),
+                    selectedLabelColor = Color(0xFF86EFAC)
+                ),
+                modifier = Modifier.weight(1f).testTag("chroma_target_main")
+            )
+            FilterChip(
+                selected = !targetMainClip,
+                onClick = { onSelectTargetMain(false) },
+                label = { Text("Overlay Layer", maxLines = 1, fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = ChromaTeal.copy(alpha = 0.32f),
+                    selectedLabelColor = Color.White
+                ),
+                modifier = Modifier.weight(1f).testTag("chroma_target_overlay")
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+
+        if (activeCk == null) {
             Text(
-                "Select an Overlay video/image layer on the timeline, or import a green-screen clip now.",
+                if (targetMainClip) "Add a green-screen video to the main timeline first."
+                else "Import a green-screen overlay video or photo to place over your main video.",
                 style = MaterialTheme.typography.bodySmall,
                 color = StudioTextSecondary
             )
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = onAddOverlayMedia,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                modifier = Modifier.fillMaxWidth().testTag("chroma_import_overlay_button")
-            ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Import Green Screen Overlay", fontWeight = FontWeight.Bold)
+            if (!targetMainClip) {
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onAddOverlayMedia,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                    modifier = Modifier.fillMaxWidth().testTag("chroma_import_overlay_button")
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import Green Screen Overlay", fontWeight = FontWeight.Bold)
+                }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             return@Column
         }
 
-        val ck = overlay.chromaKey
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -196,13 +251,17 @@ fun ChromaKeyPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                Text("Enable Chroma Key", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (targetMainClip) "Remove Green Screen (Main)" else "Enable Chroma Key (Overlay)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White
+                )
                 Text("Remove green/blue background cleanly", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
             }
             Switch(
-                checked = ck.enabled,
-                onCheckedChange = { onUpdateChroma(ck.copy(enabled = it)) },
+                checked = activeCk.enabled,
+                onCheckedChange = { updateActive(activeCk.copy(enabled = it)) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = Color(0xFF16A34A)
@@ -226,15 +285,78 @@ fun ChromaKeyPanel(
                 Text("White = visible subject, Black = removed", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
             }
             Switch(
-                checked = ck.showMask,
-                enabled = ck.enabled,
-                onCheckedChange = { onUpdateChroma(ck.copy(showMask = it)) },
+                checked = activeCk.showMask,
+                enabled = activeCk.enabled,
+                onCheckedChange = { updateActive(activeCk.copy(showMask = it)) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.Black,
                     checkedTrackColor = Color.White
                 ),
                 modifier = Modifier.testTag("chroma_show_mask_switch")
             )
+        }
+
+        // Background Changer (shown for Main Video green-screen replacement!)
+        if (targetMainClip && mainClip != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Replace Green Background", style = MaterialTheme.typography.labelMedium, color = Color(0xFF86EFAC), fontWeight = FontWeight.Bold)
+                if (!mainClip.chromaBgImageUri.isNullOrBlank()) {
+                    Text(
+                        "Clear Photo",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = CinemaCrimson,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onClearBgImage)
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onPickBgImage,
+                    modifier = Modifier.height(48.dp).testTag("chroma_pick_bg_photo_button")
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("BG Photo", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                bgPresets.forEach { (colorInt, name) ->
+                    val selected = mainClip.chromaBgImageUri.isNullOrBlank() && mainClip.chromaBgColorHex == colorInt
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(colorInt))
+                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color(0xFFFFD600) else StudioBorder, RoundedCornerShape(8.dp))
+                                .clickable { onUpdateMainBgColor(colorInt) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = name,
+                                    tint = if (colorInt == 0xFFFFFFFF.toInt() || colorInt == 0xFFF59E0B.toInt()) Color.Black else Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(name, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = StudioTextSecondary)
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -245,7 +367,7 @@ fun ChromaKeyPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ChromaKeyProcessor.PRESET_COLORS.forEach { (colorInt, name) ->
-                val selected = ck.keyColorHex == colorInt
+                val selected = activeCk.keyColorHex == colorInt
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = Modifier
@@ -254,7 +376,7 @@ fun ChromaKeyPanel(
                             .clip(CircleShape)
                             .background(Color(colorInt))
                             .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else StudioBorder, CircleShape)
-                            .clickable { onUpdateChroma(ck.copy(keyColorHex = colorInt, enabled = true)) },
+                            .clickable { updateActive(activeCk.copy(keyColorHex = colorInt, enabled = true)) },
                         contentAlignment = Alignment.Center
                     ) {
                         if (selected) {
@@ -274,28 +396,41 @@ fun ChromaKeyPanel(
         Spacer(Modifier.height(6.dp))
         LabeledSlider(
             label = "Similarity / Threshold",
-            valueText = "${(ck.similarity * 100).toInt()}%",
-            value = ck.similarity,
+            valueText = "${(activeCk.similarity * 100).toInt()}%",
+            value = activeCk.similarity,
             range = 0.05f..0.90f,
             accent = Color(0xFF4ADE80),
-            onValueChange = { onUpdateChroma(ck.copy(similarity = it)) }
+            onValueChange = { updateActive(activeCk.copy(similarity = it)) }
         )
         LabeledSlider(
             label = "Edge Smoothness",
-            valueText = "${(ck.smoothness * 100).toInt()}%",
-            value = ck.smoothness,
+            valueText = "${(activeCk.smoothness * 100).toInt()}%",
+            value = activeCk.smoothness,
             range = 0.02f..0.50f,
             accent = ChromaTeal,
-            onValueChange = { onUpdateChroma(ck.copy(smoothness = it)) }
+            onValueChange = { updateActive(activeCk.copy(smoothness = it)) }
         )
         LabeledSlider(
             label = "Spill Suppression",
-            valueText = "${(ck.spillSuppression * 100).toInt()}%",
-            value = ck.spillSuppression,
+            valueText = "${(activeCk.spillSuppression * 100).toInt()}%",
+            value = activeCk.spillSuppression,
             range = 0f..1f,
             accent = Color(0xFF38BDF8),
-            onValueChange = { onUpdateChroma(ck.copy(spillSuppression = it)) }
+            onValueChange = { updateActive(activeCk.copy(spillSuppression = it)) }
         )
+
+        if (targetMainClip) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onAddOverlayMedia,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Or Import Green Screen Overlay", fontSize = 11.sp, color = Color(0xFF86EFAC), fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -762,7 +897,7 @@ fun StickerPickerPanel(
     onPickSticker: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    val emojis = listOf("🔥", "❤️", "✨", "🎉", "😂", "😍", "💯", "🚀", "⭐", "🎬", "🎧", "👑", "💥", "⚡", "👍", "🔔")
+    val emojis = listOf("🔥", "❤️", "✨", "🎉", "😂", "😍", "💯", "🚀", "⭐", "🎬", "🎧", "👑", "💥", "⚡", "👍", "🔔", "😎", "🥳", "🎶", "💎")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -788,6 +923,153 @@ fun StickerPickerPanel(
             }
         }
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+fun StickerEditPanel(
+    sticker: StickerLayer?,
+    onUpdateSticker: ((StickerLayer) -> StickerLayer) -> Unit,
+    onAddKeyframe: () -> Unit,
+    onClearKeyframes: () -> Unit,
+    onClose: () -> Unit
+) {
+    val emojis = listOf("🔥", "❤️", "✨", "🎉", "😂", "😍", "💯", "🚀", "⭐", "🎬", "🎧", "👑", "💥", "⚡", "👍", "🔔", "😎", "🥳", "🎶", "💎")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("sticker_edit_panel")
+    ) {
+        PanelHeader(
+            title = "Adjust Sticker",
+            accent = Color(0xFFA78BFA),
+            onClose = onClose,
+            trailing = {
+                if (sticker != null) {
+                    IconButton(onClick = {
+                        onUpdateSticker { it.copy(x = 0.5f, y = 0.35f, scale = 1f, rotationDeg = 0f, opacity = 1f, flipH = false) }
+                    }) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset sticker", tint = StudioTextSecondary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        )
+        if (sticker == null) {
+            Text("Select a sticker on the timeline first.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+
+        // Quick swap emoji strip
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            emojis.forEach { emoji ->
+                val selected = sticker.emoji == emoji
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) Color(0xFFA78BFA).copy(alpha = 0.32f) else StudioCard)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFFFFD600) else StudioBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateSticker { it.copy(emoji = emoji) } },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(emoji, fontSize = 22.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+
+        // Quick Flip + Keyframe actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onUpdateSticker { it.copy(flipH = !it.flipH) } },
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                Spacer(Modifier.width(4.dp))
+                Text(if (sticker.flipH) "Flipped" else "Flip H", maxLines = 1, fontSize = 11.sp, color = Color.White)
+            }
+            OutlinedButton(
+                onClick = onAddKeyframe,
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text("Key ◆+", maxLines = 1, fontSize = 11.sp, color = Color(0xFFFFD600), fontWeight = FontWeight.Bold)
+            }
+            if (sticker.keyframes.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearKeyframes,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Clear ◆", maxLines = 1, fontSize = 11.sp, color = CinemaCrimson)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        LabeledSlider(
+            label = "Size / Scale",
+            valueText = "${(sticker.scale * 100).toInt()}%",
+            value = sticker.scale,
+            range = 0.25f..3.5f,
+            accent = Color(0xFFA78BFA),
+            onValueChange = { s -> onUpdateSticker { it.copy(scale = s) } }
+        )
+        LabeledSlider(
+            label = "Rotation",
+            valueText = "${sticker.rotationDeg.toInt()}°",
+            value = sticker.rotationDeg.coerceIn(-180f, 180f),
+            range = -180f..180f,
+            accent = Color(0xFFFFD600),
+            onValueChange = { r -> onUpdateSticker { it.copy(rotationDeg = r) } }
+        )
+        LabeledSlider(
+            label = "Opacity",
+            valueText = "${(sticker.opacity * 100).toInt()}%",
+            value = sticker.opacity,
+            range = 0.1f..1f,
+            accent = ChromaTeal,
+            onValueChange = { o -> onUpdateSticker { it.copy(opacity = o) } }
+        )
+        LabeledSlider(
+            label = "Duration",
+            valueText = String.format("%.1fs", sticker.durationMs / 1000f),
+            value = sticker.durationMs.toFloat().coerceIn(500f, 15000f),
+            range = 500f..15000f,
+            accent = Color(0xFFCE93D8),
+            onValueChange = { d -> onUpdateSticker { it.copy(endMs = it.startMs + d.toLong()) } }
+        )
+
+        Text("Animation", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TextAnimation.entries.forEach { anim ->
+                FilterChip(
+                    selected = sticker.animation == anim,
+                    onClick = { onUpdateSticker { it.copy(animation = anim) } },
+                    label = { Text(anim.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFA78BFA).copy(alpha = 0.35f),
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+        Text(
+            "Tip: Drag, pinch & rotate the sticker directly on the video preview.",
+            style = MaterialTheme.typography.labelSmall,
+            color = StudioTextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
     }
 }
 

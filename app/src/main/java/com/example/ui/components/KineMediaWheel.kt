@@ -37,7 +37,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -350,6 +352,10 @@ fun KinePropertiesGrid(
     onChromaQuickOpen: () -> Unit,
     onMoveClip: (Int) -> Unit = {},
     onAddKeyframe: () -> Unit = {},
+    onReverseClip: () -> Unit = {},
+    onFlipSticker: () -> Unit = {},
+    isMainClipReversed: Boolean = false,
+    isMainClipChromaEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val headerTitle = when (selectedItem) {
@@ -408,6 +414,10 @@ fun KinePropertiesGrid(
                         PropItem(Icons.Rounded.Tune, "Trim", { onOpenPanel(EditorPanel.TRIM) }, activePanel == EditorPanel.TRIM)
                     )
                     PropRow(
+                        PropItem(Icons.Rounded.AutoAwesome, "Chroma", onChromaQuickOpen, activePanel == EditorPanel.CHROMA_KEY || isMainClipChromaEnabled, Color(0xFF4ADE80)),
+                        PropItem(Icons.Rounded.Replay, if (isMainClipReversed) "Normal" else "Reverse", onReverseClip, isMainClipReversed, if (isMainClipReversed) KineYellow else Color(0xFFFF8A65))
+                    )
+                    PropRow(
                         PropItem(Icons.Rounded.Speed, "Speed", { onOpenPanel(EditorPanel.SPEED) }, activePanel == EditorPanel.SPEED),
                         PropItem(Icons.Rounded.VolumeUp, "Mixer", { onOpenPanel(EditorPanel.VOLUME) }, activePanel == EditorPanel.VOLUME)
                     )
@@ -460,6 +470,20 @@ fun KinePropertiesGrid(
                         PropItem(Icons.Rounded.AutoAwesome, "Key ◆", onAddKeyframe, false, KineYellow)
                     )
                 }
+                is SelectedTrackItem.Sticker -> {
+                    PropRow(
+                        PropItem(Icons.Rounded.Tune, "Adjust", { onOpenPanel(EditorPanel.STICKER_EDIT) }, activePanel == EditorPanel.STICKER_EDIT, Color(0xFFCE93D8)),
+                        PropItem(Icons.Rounded.EmojiEmotions, "Add", { onOpenPanel(EditorPanel.STICKER_PICK) }, activePanel == EditorPanel.STICKER_PICK, KineYellow)
+                    )
+                    PropRow(
+                        PropItem(Icons.Rounded.Flip, "Flip", onFlipSticker, false, ChromaTeal),
+                        PropItem(Icons.Rounded.AutoAwesome, "Key ◆", onAddKeyframe, false, KineYellow)
+                    )
+                    PropRow(
+                        PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false),
+                        PropItem(Icons.Rounded.DeleteOutline, "Delete", onDelete, false, CinemaCrimson)
+                    )
+                }
                 is SelectedTrackItem.Audio -> {
                     PropRow(
                         PropItem(Icons.Rounded.VolumeUp, "Mixer", { onOpenPanel(EditorPanel.VOLUME) }, activePanel == EditorPanel.VOLUME, Color(0xFF66BB6A)),
@@ -472,7 +496,8 @@ fun KinePropertiesGrid(
             if (selectedItem !is SelectedTrackItem.Audio &&
                 selectedItem !is SelectedTrackItem.MainClip &&
                 selectedItem !is SelectedTrackItem.Effect &&
-                selectedItem !is SelectedTrackItem.Drawing
+                selectedItem !is SelectedTrackItem.Drawing &&
+                selectedItem !is SelectedTrackItem.Sticker
             ) {
                 Surface(
                     color = CinemaCrimson.copy(alpha = 0.16f),
