@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -348,6 +349,7 @@ fun KinePropertiesGrid(
     onDelete: () -> Unit,
     onChromaQuickOpen: () -> Unit,
     onMoveClip: (Int) -> Unit = {},
+    onAddKeyframe: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val headerTitle = when (selectedItem) {
@@ -415,20 +417,28 @@ fun KinePropertiesGrid(
                     )
                     PropRow(
                         PropItem(Icons.Rounded.SwapHoriz, "Trans", { onOpenPanel(EditorPanel.TRANSITION) }, activePanel == EditorPanel.TRANSITION),
-                        PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false)
+                        PropItem(Icons.Rounded.ZoomOutMap, "PanZoom", { onOpenPanel(EditorPanel.PAN_ZOOM) }, activePanel == EditorPanel.PAN_ZOOM, KineYellow)
                     )
                     PropRow(
-                        PropItem(Icons.AutoMirrored.Rounded.ArrowBack, "Move L", { onMoveClip(-1) }, false, ChromaTeal),
-                        PropItem(Icons.AutoMirrored.Rounded.ArrowForward, "Move R", { onMoveClip(1) }, false, ChromaTeal)
+                        PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false),
+                        PropItem(Icons.AutoMirrored.Rounded.ArrowBack, "Move L", { onMoveClip(-1) }, false, ChromaTeal)
+                    )
+                    PropRow(
+                        PropItem(Icons.AutoMirrored.Rounded.ArrowForward, "Move R", { onMoveClip(1) }, false, ChromaTeal),
+                        PropItem(Icons.Rounded.DeleteOutline, "Delete", onDelete, false, CinemaCrimson)
                     )
                 }
                 is SelectedTrackItem.Overlay -> {
                     PropRow(
                         PropItem(Icons.Rounded.AutoAwesome, "Chroma", onChromaQuickOpen, activePanel == EditorPanel.CHROMA_KEY, Color(0xFF4ADE80)),
-                        PropItem(Icons.Rounded.Layers, "Alpha", { onOpenPanel(EditorPanel.OVERLAY_PROPS) }, activePanel == EditorPanel.OVERLAY_PROPS)
+                        PropItem(Icons.Rounded.Layers, "Blend", { onOpenPanel(EditorPanel.BLEND_MODE) }, activePanel == EditorPanel.BLEND_MODE, ChromaTeal)
                     )
                     PropRow(
-                        PropItem(Icons.Rounded.VolumeUp, "Mixer", { onOpenPanel(EditorPanel.VOLUME) }, activePanel == EditorPanel.VOLUME),
+                        PropItem(Icons.Rounded.Tune, "Alpha", { onOpenPanel(EditorPanel.OVERLAY_PROPS) }, activePanel == EditorPanel.OVERLAY_PROPS),
+                        PropItem(Icons.Rounded.VolumeUp, "Mixer", { onOpenPanel(EditorPanel.VOLUME) }, activePanel == EditorPanel.VOLUME)
+                    )
+                    PropRow(
+                        PropItem(Icons.Rounded.AutoAwesome, "Key ◆", onAddKeyframe, false, KineYellow),
                         PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false)
                     )
                 }
@@ -447,7 +457,7 @@ fun KinePropertiesGrid(
                 is SelectedTrackItem.Text -> {
                     PropRow(
                         PropItem(Icons.Rounded.TextFields, "Edit", { onOpenPanel(EditorPanel.TEXT_EDIT) }, activePanel == EditorPanel.TEXT_EDIT, KineYellow),
-                        PropItem(Icons.Rounded.ContentCopy, "Copy", onDuplicate, false)
+                        PropItem(Icons.Rounded.AutoAwesome, "Key ◆", onAddKeyframe, false, KineYellow)
                     )
                 }
                 is SelectedTrackItem.Audio -> {
@@ -459,13 +469,17 @@ fun KinePropertiesGrid(
                 else -> Unit
             }
 
-            if (selectedItem !is SelectedTrackItem.Audio) {
+            if (selectedItem !is SelectedTrackItem.Audio &&
+                selectedItem !is SelectedTrackItem.MainClip &&
+                selectedItem !is SelectedTrackItem.Effect &&
+                selectedItem !is SelectedTrackItem.Drawing
+            ) {
                 Surface(
                     color = CinemaCrimson.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(36.dp)
+                        .height(48.dp)
                         .border(1.dp, CinemaCrimson.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                         .clickable(onClick = onDelete)
                 ) {

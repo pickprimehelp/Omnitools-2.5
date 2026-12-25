@@ -23,6 +23,7 @@ import com.example.model.EffectType
 import com.example.model.ExportSettings
 import com.example.model.ExportState
 import com.example.model.HandwritingStroke
+import com.example.model.LayerKeyframe
 import com.example.model.MediaKind
 import com.example.model.OverlayLayer
 import com.example.model.SelectedTrackItem
@@ -193,6 +194,22 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(projects = updated) }
         persistProjectsSoon(updated)
         showToastStatus("Project duplicated")
+    }
+
+    fun renameProjectById(projectId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        val updated = _uiState.value.projects.map {
+            if (it.id == projectId) it.copy(title = clean, updatedAt = System.currentTimeMillis()) else it
+        }
+        _uiState.update {
+            it.copy(
+                projects = updated,
+                activeProject = if (it.activeProject?.id == projectId) it.activeProject.copy(title = clean) else it.activeProject
+            )
+        }
+        persistProjectsSoon(updated)
+        showToastStatus("Project renamed")
     }
 
     fun goHome() {
@@ -776,6 +793,160 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             cursor = end
         }
         showToastStatus("Move playhead inside a clip to split")
+    }
+
+    fun trimClipToLeftOfPlayhead() {
+        val project = _uiState.value.activeProject ?: return
+        val t = _uiState.value.currentTimeMs
+        var cursor = 0L
+        for ((index, clip) in project.mainClips.withIndex()) {
+            val end = cursor + clip.outputDurationMs
+            if (t > cursor + 250L && t < end - 250L) {
+                val localOut = t - cursor
+                val nextStart = (clip.trimStartMs + (localOut * clip.speed).toLong())
+                    .coerceIn(clip.trimStartMs, clip.trimEndMs - 300L)
+                val mutable = project.mainClips.toMutableList()
+                mutable[index] = clip.copy(trimStartMs = nextStart)
+                updateProject { it.copy(mainClips = mutable) }
+                _uiState.update { it.copy(currentTimeMs = cursor) }
+                showToastStatus("Trimmed left of playhead")
+                return
+            }
+            cursor = end
+        }
+        showToastStatus("Move playhead inside a clip to trim left")
+    }
+
+    fun trimClipToRightOfPlayhead() {
+        val project = _uiState.value.activeProject ?: return
+        val t = _uiState.value.currentTimeMs
+        var cursor = 0L
+        for ((index, clip) in project.mainClips.withIndex()) {
+            val end = cursor + clip.outputDurationMs
+            if (t > cursor + 250L && t < end - 250L) {
+                val localOut = t - cursor
+                val nextEnd = (clip.trimStartMs + (localOut * clip.speed).toLong())
+                    .coerceIn(clip.trimStartMs + 300L, clip.trimEndMs)
+                val mutable = project.mainClips.toMutableList()
+                mutable[index] = clip.copy(trimEndMs = nextEnd)
+                updateProject { it.copy(mainClips = mutable) }
+                showToastStatus("Trimmed right of playhead")
+                return
+            }
+            cursor = end
+        }
+        showToastStatus("Move playhead inside a clip to trim right")
+    }
+
+    /**
+     * KineMaster "Split and Insert Freeze Frame" — saves the current frame as PNG and inserts it as a 3s clip.
+     */
+    fun insertFreezeFrameAtPlayhead() {
+        val project = _uiState.value.activeProject ?: return
+        if (project.mainClips.isEmpty()) return
+        val t = _uiState.value.currentTimeMs
+        viewModelScope.launch(Dispatchers.IO) {
+            val comp = FrameCompositor(appContext, isExport = false)
+            try {
+                val (w, h) = project.aspectRatio.exportDimensions(com.example.model.ExportResolution.P720)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                comp.renderFrame(Canvas(bmp), w, h, project, t, showWatermark = false, backingBitmap = bmp)
+                val freezeDir = File(appContext.filesDir, "imported_media").apply { mkdirs() }
+                val freezeFile = File(freezeDir, "freeze_${System.currentTimeMillis()}.png")
+                freezeFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                bmp.recycle()
+
+                val freezeClip = VideoClip(
+                    uriString = Uri.fromFile(freezeFile).toString(),
+                    kind = MediaKind.IMAGE,
+                    label = "Freeze Frame",
+                    originalDurationMs = 3000L,
+                    trimStartMs = 0L,
+                    trimEndMs = 3000L
+                )
+
+                var cursor = 0L
+                val mutable = project.mainClips.toMutableList()
+                var inserted = false
+                for ((index, clip) in project.mainClips.withIndex()) {
+                    val end = cursor + clip.outputDurationMs
+                    if (t > cursor + 250L && t < end - 250L) {
+                        val localOut = t - cursor
+                        val splitSource = (clip.trimStartMs + (localOut * clip.speed).toLong())
+                            .coerceIn(clip.trimStartMs + 250L, clip.trimEndMs - 250L)
+                        mutable[index] = clip.copy(trimEndMs = splitSource)
+                        mutable.add(index + 1, freezeClip)
+                        mutable.add(index + 2, clip.copy(id = UUID.randomUUID().toString(), trimStartMs = splitSource, transitionIn = TransitionType.NONE))
+                        inserted = true
+                        break
+                    } else if (t in cursor..end) {
+                        mutable.add(index + 1, freezeClip)
+                        inserted = true
+                        break
+                    }
+                    cursor = end
+                }
+                if (!inserted) mutable.add(freezeClip)
+
+                withContext(Dispatchers.Main) {
+                    updateProject { it.copy(mainClips = mutable) }
+                    _uiState.update { it.copy(selectedItem = SelectedTrackItem.MainClip(freezeClip.id)) }
+                    loadFilmstrip(freezeClip)
+                    showToastStatus("Freeze frame inserted!")
+                }
+            } catch (_: Throwable) {
+                showToastStatus("Could not insert freeze frame")
+            } finally {
+                comp.release()
+            }
+        }
+    }
+
+    fun addKeyframeForSelectedLayer() {
+        val sel = _uiState.value.selectedItem
+        val t = _uiState.value.currentTimeMs
+        updateProject(recordUndo = true) { p ->
+            when (sel) {
+                is SelectedTrackItem.Overlay -> p.copy(
+                    overlays = p.overlays.map { o ->
+                        if (o.id != sel.id) o else {
+                            val offset = (t - o.startMs).coerceIn(0L, o.durationMs)
+                            val kf = LayerKeyframe(offset, o.x, o.y, o.scale, o.rotationDeg)
+                            val updated = o.keyframes.filterNot { kotlin.math.abs(it.offsetMs - offset) < 120L } + kf
+                            o.copy(keyframes = updated.sortedBy { it.offsetMs })
+                        }
+                    }
+                )
+                is SelectedTrackItem.Text -> p.copy(
+                    textLayers = p.textLayers.map { tx ->
+                        if (tx.id != sel.id) tx else {
+                            val offset = (t - tx.startMs).coerceIn(0L, tx.durationMs)
+                            val kf = LayerKeyframe(offset, tx.x, tx.y, tx.scale, tx.rotationDeg)
+                            val updated = tx.keyframes.filterNot { kotlin.math.abs(it.offsetMs - offset) < 120L } + kf
+                            tx.copy(keyframes = updated.sortedBy { it.offsetMs })
+                        }
+                    }
+                )
+                else -> p
+            }
+        }
+        showToastStatus("Keyframe ◆ added at playhead")
+    }
+
+    fun clearKeyframesForSelectedLayer() {
+        val sel = _uiState.value.selectedItem
+        updateProject(recordUndo = true) { p ->
+            when (sel) {
+                is SelectedTrackItem.Overlay -> p.copy(
+                    overlays = p.overlays.map { if (it.id == sel.id) it.copy(keyframes = emptyList()) else it }
+                )
+                is SelectedTrackItem.Text -> p.copy(
+                    textLayers = p.textLayers.map { if (it.id == sel.id) it.copy(keyframes = emptyList()) else it }
+                )
+                else -> p
+            }
+        }
+        showToastStatus("Keyframes cleared")
     }
 
     fun moveSelectedClip(direction: Int) {

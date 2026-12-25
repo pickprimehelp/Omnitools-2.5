@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                         projects = state.projects,
                         onCreateProject = viewModel::createNewProject,
                         onOpenProject = viewModel::openProject,
+                        onRenameProject = viewModel::renameProjectById,
                         onDuplicateProject = viewModel::duplicateProject,
                         onDeleteProject = viewModel::deleteProject
                     )

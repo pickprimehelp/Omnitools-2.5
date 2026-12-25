@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,27 +21,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop169
 import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -59,6 +77,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -85,22 +104,128 @@ import com.example.ui.theme.StudioTextPrimary
 import com.example.ui.theme.StudioTextSecondary
 import java.io.File
 
+private enum class HomeTab(val label: String, val icon: ImageVector) {
+    CREATE("Create", Icons.Rounded.AddCircle),
+    PROJECTS("Projects", Icons.Rounded.Folder)
+}
+
+private data class StudioTemplate(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val ratio: AspectRatioMode,
+    val icon: ImageVector,
+    val gradientStart: Color,
+    val gradientEnd: Color
+)
+
+private val studioTemplates = listOf(
+    StudioTemplate(
+        id = "vlog_16_9",
+        title = "Vlog 16:9",
+        subtitle = "YouTube HD edit",
+        ratio = AspectRatioMode.LANDSCAPE_16_9,
+        icon = Icons.Rounded.Videocam,
+        gradientStart = Color(0xFF0077B6),
+        gradientEnd = Color(0xFF023E8A)
+    ),
+    StudioTemplate(
+        id = "reels_9_16",
+        title = "Reels 9:16",
+        subtitle = "Shorts & vertical",
+        ratio = AspectRatioMode.PORTRAIT_9_16,
+        icon = Icons.Rounded.CropPortrait,
+        gradientStart = Color(0xFFFF403A),
+        gradientEnd = Color(0xFF7B1FA2)
+    ),
+    StudioTemplate(
+        id = "chroma_studio",
+        title = "Green Screen",
+        subtitle = "Chroma key ready",
+        ratio = AspectRatioMode.LANDSCAPE_16_9,
+        icon = Icons.Rounded.AutoAwesome,
+        gradientStart = Color(0xFF059669),
+        gradientEnd = Color(0xFF064E3B)
+    ),
+    StudioTemplate(
+        id = "music_promo",
+        title = "Music Beat",
+        subtitle = "Fast vertical cut",
+        ratio = AspectRatioMode.PORTRAIT_9_16,
+        icon = Icons.Rounded.MusicNote,
+        gradientStart = Color(0xFFD97706),
+        gradientEnd = Color(0xFF7C2D12)
+    )
+)
+
 @Composable
 fun StudioHomeScreen(
     projects: List<VideoProject>,
     onCreateProject: (String, AspectRatioMode) -> Unit,
     onOpenProject: (VideoProject) -> Unit,
+    onRenameProject: (String, String) -> Unit,
     onDuplicateProject: (VideoProject) -> Unit,
     onDeleteProject: (String) -> Unit
 ) {
+    var activeTab by remember { mutableStateOf(HomeTab.CREATE) }
+    var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var draftRatio by remember { mutableStateOf(AspectRatioMode.PORTRAIT_9_16) }
     var draftTitle by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<VideoProject?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+
+    val filteredProjects = remember(projects, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) projects
+        else projects.filter { it.title.contains(q, ignoreCase = true) }
+    }
 
     Scaffold(
         containerColor = StudioBg,
         bottomBar = {
-            Surface(color = StudioSurface) {
+            Column(modifier = Modifier.fillMaxWidth().background(StudioSurface)) {
+                HorizontalDivider(color = StudioBorder, thickness = 1.dp)
+                NavigationBar(
+                    containerColor = StudioSurface,
+                    tonalElevation = 0.dp,
+                    windowInsets = WindowInsets(0, 0, 0, 0)
+                ) {
+                    HomeTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { activeTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (tab == HomeTab.PROJECTS && projects.isNotEmpty()) {
+                                        "${tab.label} (${projects.size})"
+                                    } else tab.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    maxLines = 1
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = KineYellow,
+                                selectedTextColor = KineYellow,
+                                unselectedIconColor = StudioTextSecondary,
+                                unselectedTextColor = StudioTextSecondary,
+                                indicatorColor = CinemaCrimson.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier.testTag("home_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+                HorizontalDivider(color = StudioBorder, thickness = 1.dp)
                 TopBannerAd()
             }
         }
@@ -121,173 +246,207 @@ fun StudioHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Iconic KineMaster Create Header
+                // Brand Header
                 item(span = { GridItemSpan(2) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .shadow(8.dp, CircleShape, ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(CinemaCoral, CinemaCrimson, CinemaCrimsonDark))
-                                    )
-                                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.MovieCreation, contentDescription = "Logo", tint = Color.White, modifier = Modifier.size(22.dp))
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = StudioTextPrimary
-                                )
-                                Text(
-                                    text = "Create • Edit • Chroma Key",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = KineYellow
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = Color(0xFF0E2B1D),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.border(1.dp, Color(0xFF22C55E).copy(alpha = 0.6f), RoundedCornerShape(50))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("CHROMA", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF86EFAC))
-                            }
-                        }
-                    }
+                    StudioHomeHeader(
+                        onQuickCreate = {
+                            draftRatio = AspectRatioMode.LANDSCAPE_16_9
+                            draftTitle = "Project ${projects.size + 1}"
+                            showCreateDialog = true
+                        },
+                        showCreateButton = activeTab == HomeTab.PROJECTS
+                    )
                 }
 
-                // KineMaster Glowing "Create New" Hero Banner
-                item(span = { GridItemSpan(2) }) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFFFF403A), Color(0xFFC81D25), Color(0xFF2A1416)))
-                            )
-                            .clickable {
+                if (activeTab == HomeTab.CREATE) {
+                    // Iconic Glowing "Create New" Hero Card
+                    item(span = { GridItemSpan(2) }) {
+                        CreateNewHeroCard(
+                            onClick = {
                                 draftRatio = AspectRatioMode.LANDSCAPE_16_9
                                 draftTitle = "Project ${projects.size + 1}"
                                 showCreateDialog = true
                             }
-                            .padding(18.dp)
-                            .testTag("create_new_project_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        )
+                    }
+
+                    // Quick Ratio Launchers (16:9 YouTube & 9:16 Reels)
+                    item {
+                        RatioPosterLauncher(
+                            mode = AspectRatioMode.LANDSCAPE_16_9,
+                            accent = ChromaTeal,
+                            onClick = { onCreateProject("YouTube ${projects.size + 1}", AspectRatioMode.LANDSCAPE_16_9) },
+                            modifier = Modifier.testTag("quick_create_16_9")
+                        )
+                    }
+                    item {
+                        RatioPosterLauncher(
+                            mode = AspectRatioMode.PORTRAIT_9_16,
+                            accent = KineYellow,
+                            onClick = { onCreateProject("Reels ${projects.size + 1}", AspectRatioMode.PORTRAIT_9_16) },
+                            modifier = Modifier.testTag("quick_create_9_16")
+                        )
+                    }
+
+                    // Quick-Start Templates Strip
+                    item(span = { GridItemSpan(2) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "Create New",
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color.White
+                                    text = "Quick Templates",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = StudioTextPrimary
                                 )
-                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "Media Wheel • Yellow Trim Timeline • Chroma Key • HD Export",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    text = "1-tap start",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KineYellow
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.2f))
-                                    .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                                contentAlignment = Alignment.Center
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(vertical = 2.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Create new project", tint = Color.White, modifier = Modifier.size(32.dp))
+                                lazyRowItems(studioTemplates, key = { it.id }) { template ->
+                                    TemplateCard(
+                                        template = template,
+                                        onClick = {
+                                            onCreateProject(
+                                                "${template.title} ${projects.size + 1}",
+                                                template.ratio
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                // Quick Ratio Launchers (16:9 YouTube & 9:16 Reels)
-                item {
-                    RatioPosterLauncher(
-                        mode = AspectRatioMode.LANDSCAPE_16_9,
-                        accent = ChromaTeal,
-                        onClick = { onCreateProject("YouTube ${projects.size + 1}", AspectRatioMode.LANDSCAPE_16_9) },
-                        modifier = Modifier.testTag("quick_create_16_9")
-                    )
-                }
-                item {
-                    RatioPosterLauncher(
-                        mode = AspectRatioMode.PORTRAIT_9_16,
-                        accent = KineYellow,
-                        onClick = { onCreateProject("Reels ${projects.size + 1}", AspectRatioMode.PORTRAIT_9_16) },
-                        modifier = Modifier.testTag("quick_create_9_16")
-                    )
-                }
-
-                // Section Title
-                item(span = { GridItemSpan(2) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "My Projects",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = StudioTextPrimary
-                        )
-                        Text(
-                            text = "${projects.size} saved",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = StudioTextSecondary
-                        )
-                    }
-                }
-
-                if (projects.isEmpty()) {
+                    // Recent Projects Preview
                     item(span = { GridItemSpan(2) }) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(StudioPanel)
-                                .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = StudioTextSecondary, modifier = Modifier.size(36.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text(stringResource(R.string.no_projects_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Spacer(Modifier.height(4.dp))
-                            Text(stringResource(R.string.no_projects_hint), style = MaterialTheme.typography.bodySmall, color = StudioTextSecondary)
+                            Text(
+                                text = "Recent Projects",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = StudioTextPrimary
+                            )
+                            if (projects.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { activeTab = HomeTab.PROJECTS },
+                                    modifier = Modifier.testTag("see_all_projects_button")
+                                ) {
+                                    Text(
+                                        text = "See All (${projects.size})",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = KineYellow
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        tint = KineYellow,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "0 saved",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StudioTextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    if (projects.isEmpty()) {
+                        item(span = { GridItemSpan(2) }) {
+                            EmptyProjectsCard(
+                                title = stringResource(R.string.no_projects_title),
+                                hint = stringResource(R.string.no_projects_hint)
+                            )
+                        }
+                    } else {
+                        items(projects.take(4), key = { it.id }) { project ->
+                            ProjectPosterCard(
+                                project = project,
+                                onOpen = { onOpenProject(project) },
+                                onRename = {
+                                    renameTarget = project
+                                    renameDraft = project.title
+                                },
+                                onDuplicate = { onDuplicateProject(project) },
+                                onDelete = { onDeleteProject(project.id) }
+                            )
                         }
                     }
                 } else {
-                    items(projects, key = { it.id }) { project ->
-                        ProjectPosterCard(
-                            project = project,
-                            onOpen = { onOpenProject(project) },
-                            onDuplicate = { onDuplicateProject(project) },
-                            onDelete = { onDeleteProject(project.id) }
+                    // PROJECTS TAB — Search bar + full grid
+                    item(span = { GridItemSpan(2) }) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search projects...", color = StudioTextSecondary) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = StudioTextSecondary)
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = StudioTextSecondary)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = KineYellow,
+                                unfocusedBorderColor = StudioBorder,
+                                focusedContainerColor = StudioPanel,
+                                unfocusedContainerColor = StudioPanel,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("projects_search_input")
                         )
+                    }
+
+                    if (filteredProjects.isEmpty()) {
+                        item(span = { GridItemSpan(2) }) {
+                            if (projects.isEmpty()) {
+                                EmptyProjectsCard(
+                                    title = stringResource(R.string.no_projects_title),
+                                    hint = stringResource(R.string.no_projects_hint)
+                                )
+                            } else {
+                                EmptyProjectsCard(
+                                    title = "No matching projects",
+                                    hint = "Try a different search term or create a new project."
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredProjects, key = { it.id }) { project ->
+                            ProjectPosterCard(
+                                project = project,
+                                onOpen = { onOpenProject(project) },
+                                onRename = {
+                                    renameTarget = project
+                                    renameDraft = project.title
+                                },
+                                onDuplicate = { onDuplicateProject(project) },
+                                onDelete = { onDeleteProject(project.id) }
+                            )
+                        }
                     }
                 }
 
@@ -365,6 +524,249 @@ fun StudioHomeScreen(
             }
         )
     }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = StudioPanel,
+            title = { Text("Rename Project", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    label = { Text("Project Name") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KineYellow,
+                        unfocusedBorderColor = StudioBorder,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("rename_project_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = renameDraft.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onRenameProject(target.id, trimmed)
+                        }
+                        renameTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
+                    modifier = Modifier.testTag("rename_project_save_button")
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel", color = StudioTextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StudioHomeHeader(
+    onQuickCreate: () -> Unit,
+    showCreateButton: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .shadow(8.dp, CircleShape, ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(listOf(CinemaCoral, CinemaCrimson, CinemaCrimsonDark))
+                    )
+                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.MovieCreation, contentDescription = "Logo", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = StudioTextPrimary
+                )
+                Text(
+                    text = "Create • Edit • Chroma Key",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KineYellow
+                )
+            }
+        }
+
+        if (showCreateButton) {
+            Button(
+                onClick = onQuickCreate,
+                colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("projects_new_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("New", fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Surface(
+                color = Color(0xFF0E2B1D),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.border(1.dp, Color(0xFF22C55E).copy(alpha = 0.6f), RoundedCornerShape(50))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("CHROMA", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF86EFAC))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateNewHeroCard(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = CinemaCrimson, spotColor = CinemaCrimson)
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFFFF403A), Color(0xFFC81D25), Color(0xFF2A1416)))
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(20.dp)
+            .testTag("create_new_project_button")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Create New",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Media Wheel • Keyframes • Blending • Chroma Key • HD Export",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.88f)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f))
+                    .border(2.dp, Color.White.copy(alpha = 0.78f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Create new project", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateCard(
+    template: StudioTemplate,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(142.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(listOf(template.gradientStart, template.gradientEnd))
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+            .testTag("template_${template.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(template.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            Surface(
+                color = Color.Black.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = template.ratio.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    color = KineYellow,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = template.title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = template.subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.82f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun EmptyProjectsCard(
+    title: String,
+    hint: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(StudioPanel)
+            .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = StudioTextSecondary, modifier = Modifier.size(36.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Spacer(Modifier.height(4.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = StudioTextSecondary)
+    }
 }
 
 @Composable
@@ -407,9 +809,12 @@ private fun RatioPosterLauncher(
 private fun ProjectPosterCard(
     project: VideoProject,
     onOpen: () -> Unit,
+    onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     val thumbBitmap = remember(project.thumbnailPath) {
         val path = project.thumbnailPath
         if (!path.isNullOrBlank() && File(path).exists()) {
@@ -474,22 +879,66 @@ private fun ProjectPosterCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = project.title,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onDuplicate) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate", tint = StudioTextSecondary, modifier = Modifier.size(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = project.title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${project.mainClips.size} clip${if (project.mainClips.size == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = StudioTextSecondary,
+                    maxLines = 1
+                )
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = CinemaCoral, modifier = Modifier.size(18.dp))
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("project_menu_${project.id}")
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Project options",
+                        tint = StudioTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = StudioCard
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename", color = Color.White) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = KineYellow) },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate", color = Color.White) },
+                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = ChromaTeal) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = CinemaCoral) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = CinemaCoral) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
             }
         }
     }

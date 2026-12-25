@@ -45,11 +45,31 @@ enum class TransitionType(val label: String) {
     ZOOM_IN("Zoom In")
 }
 
+enum class OverlayBlendMode(val label: String) {
+    NORMAL("Normal"),
+    SCREEN("Screen"),
+    MULTIPLY("Multiply"),
+    OVERLAY("Overlay"),
+    DARKEN("Darken"),
+    LIGHTEN("Lighten")
+}
+
+data class LayerKeyframe(
+    val offsetMs: Long,
+    val x: Float,
+    val y: Float,
+    val scale: Float,
+    val rotationDeg: Float
+)
+
 enum class TextAnimation(val label: String) {
     NONE("Static"),
     FADE("Fade"),
     POP("Pop"),
-    SLIDE_UP("Slide Up")
+    SLIDE_UP("Slide Up"),
+    SLIDE_LEFT("Slide Left"),
+    SPIN_IN("Spin"),
+    PULSE("Pulse")
 }
 
 enum class TextFontStyle(val label: String) {
@@ -102,7 +122,11 @@ data class VideoClip(
     val scale: Float = 1f,          // 1..3
     val offsetX: Float = 0f,        // -1..1
     val offsetY: Float = 0f,        // -1..1
-    val fitModeFill: Boolean = false
+    val fitModeFill: Boolean = false,
+    val panZoomEnabled: Boolean = false,
+    val endScale: Float = 1.25f,
+    val endOffsetX: Float = 0f,
+    val endOffsetY: Float = 0f
 ) {
     val trimmedSourceDurationMs: Long
         get() = (trimEndMs - trimStartMs).coerceAtLeast(300L)
@@ -128,7 +152,9 @@ data class OverlayLayer(
     val volume: Float = 1f,
     val isMuted: Boolean = false,
     val flipH: Boolean = false,
-    val chromaKey: ChromaKeySettings = ChromaKeySettings()
+    val chromaKey: ChromaKeySettings = ChromaKeySettings(),
+    val blendMode: OverlayBlendMode = OverlayBlendMode.NORMAL,
+    val keyframes: List<LayerKeyframe> = emptyList()
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
 }
@@ -147,7 +173,8 @@ data class TextLayer(
     val strokeWidth: Float = 4f,
     val bgColorHex: Int = 0x00000000,
     val fontStyle: TextFontStyle = TextFontStyle.MODERN,
-    val animation: TextAnimation = TextAnimation.POP
+    val animation: TextAnimation = TextAnimation.POP,
+    val keyframes: List<LayerKeyframe> = emptyList()
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(300L)
 }
@@ -298,7 +325,9 @@ enum class EditorPanel {
     VOICEOVER,
     OVERLAY_PROPS,
     EFFECT_EDIT,
-    HANDWRITING
+    HANDWRITING,
+    BLEND_MODE,
+    PAN_ZOOM
 }
 
 fun formatTimecode(ms: Long): String {

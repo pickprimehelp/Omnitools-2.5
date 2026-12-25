@@ -11,7 +11,9 @@ import com.example.model.DrawPoint
 import com.example.model.EffectLayer
 import com.example.model.EffectType
 import com.example.model.HandwritingStroke
+import com.example.model.LayerKeyframe
 import com.example.model.MediaKind
+import com.example.model.OverlayBlendMode
 import com.example.model.OverlayLayer
 import com.example.model.StickerLayer
 import com.example.model.TextAnimation
@@ -142,6 +144,10 @@ class ProjectRepository(private val context: Context) {
         put("offsetX", c.offsetX.toDouble())
         put("offsetY", c.offsetY.toDouble())
         put("fitModeFill", c.fitModeFill)
+        put("panZoomEnabled", c.panZoomEnabled)
+        put("endScale", c.endScale.toDouble())
+        put("endOffsetX", c.endOffsetX.toDouble())
+        put("endOffsetY", c.endOffsetY.toDouble())
     }
 
     private fun overlayToJson(o: OverlayLayer): JSONObject = JSONObject().apply {
@@ -166,6 +172,20 @@ class ProjectRepository(private val context: Context) {
         put("chromaSimilarity", o.chromaKey.similarity.toDouble())
         put("chromaSmoothness", o.chromaKey.smoothness.toDouble())
         put("chromaSpill", o.chromaKey.spillSuppression.toDouble())
+        put("blendMode", o.blendMode.name)
+        put("keyframes", keyframesToJson(o.keyframes))
+    }
+
+    private fun keyframesToJson(list: List<LayerKeyframe>): JSONArray = JSONArray().apply {
+        list.forEach { kf ->
+            put(JSONObject().apply {
+                put("offsetMs", kf.offsetMs)
+                put("x", kf.x.toDouble())
+                put("y", kf.y.toDouble())
+                put("scale", kf.scale.toDouble())
+                put("rotationDeg", kf.rotationDeg.toDouble())
+            })
+        }
     }
 
     private fun effectToJson(e: EffectLayer): JSONObject = JSONObject().apply {
@@ -208,6 +228,7 @@ class ProjectRepository(private val context: Context) {
         put("bgColorHex", t.bgColorHex)
         put("fontStyle", t.fontStyle.name)
         put("animation", t.animation.name)
+        put("keyframes", keyframesToJson(t.keyframes))
     }
 
     private fun stickerToJson(s: StickerLayer): JSONObject = JSONObject().apply {
@@ -301,7 +322,11 @@ class ProjectRepository(private val context: Context) {
             scale = j.optDouble("scale", 1.0).toFloat(),
             offsetX = j.optDouble("offsetX", 0.0).toFloat(),
             offsetY = j.optDouble("offsetY", 0.0).toFloat(),
-            fitModeFill = j.optBoolean("fitModeFill", false)
+            fitModeFill = j.optBoolean("fitModeFill", false),
+            panZoomEnabled = j.optBoolean("panZoomEnabled", false),
+            endScale = j.optDouble("endScale", 1.25).toFloat(),
+            endOffsetX = j.optDouble("endOffsetX", 0.0).toFloat(),
+            endOffsetY = j.optDouble("endOffsetY", 0.0).toFloat()
         )
     }.getOrNull()
 
@@ -329,9 +354,27 @@ class ProjectRepository(private val context: Context) {
                 similarity = j.optDouble("chromaSimilarity", 0.38).toFloat(),
                 smoothness = j.optDouble("chromaSmoothness", 0.16).toFloat(),
                 spillSuppression = j.optDouble("chromaSpill", 0.45).toFloat()
-            )
+            ),
+            blendMode = enumOrDefault(j.optString("blendMode"), OverlayBlendMode.NORMAL),
+            keyframes = parseKeyframes(j.optJSONArray("keyframes"))
         )
     }.getOrNull()
+
+    private fun parseKeyframes(arr: JSONArray?): List<LayerKeyframe> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val o = arr.getJSONObject(i)
+                LayerKeyframe(
+                    offsetMs = o.optLong("offsetMs", 0L),
+                    x = o.optDouble("x", 0.5).toFloat(),
+                    y = o.optDouble("y", 0.5).toFloat(),
+                    scale = o.optDouble("scale", 1.0).toFloat(),
+                    rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat()
+                )
+            }.getOrNull()
+        }.sortedBy { it.offsetMs }
+    }
 
     private fun parseEffect(j: JSONObject): EffectLayer? = runCatching {
         EffectLayer(
@@ -380,7 +423,8 @@ class ProjectRepository(private val context: Context) {
             strokeWidth = j.optDouble("strokeWidth", 4.0).toFloat(),
             bgColorHex = j.optInt("bgColorHex", 0),
             fontStyle = enumOrDefault(j.optString("fontStyle"), TextFontStyle.MODERN),
-            animation = enumOrDefault(j.optString("animation"), TextAnimation.POP)
+            animation = enumOrDefault(j.optString("animation"), TextAnimation.POP),
+            keyframes = parseKeyframes(j.optJSONArray("keyframes"))
         )
     }.getOrNull()
 

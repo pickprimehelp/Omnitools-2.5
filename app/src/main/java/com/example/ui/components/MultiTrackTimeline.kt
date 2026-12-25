@@ -560,8 +560,13 @@ private fun OverlayTrackChip(
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = Color.White,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        if (layer.keyframes.isNotEmpty()) {
+            Spacer(Modifier.width(3.dp))
+            Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = KineYellow)
+        }
     }
 }
 
@@ -596,8 +601,13 @@ private fun TextTrackChip(
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = Color.Black,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        if (layer.keyframes.isNotEmpty()) {
+            Spacer(Modifier.width(3.dp))
+            Text("◆${layer.keyframes.size}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = CinemaCrimson)
+        }
     }
 }
 

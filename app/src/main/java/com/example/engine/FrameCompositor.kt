@@ -9,6 +9,8 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -22,7 +24,9 @@ import com.example.model.ChromaKeySettings
 import com.example.model.EffectLayer
 import com.example.model.EffectType
 import com.example.model.HandwritingStroke
+import com.example.model.LayerKeyframe
 import com.example.model.MediaKind
+import com.example.model.OverlayBlendMode
 import com.example.model.OverlayLayer
 import com.example.model.StickerLayer
 import com.example.model.TextAnimation
@@ -177,33 +181,35 @@ class FrameCompositor(
                 }
             }
 
+            val clipProg = (localOutMs.toFloat() / clip.outputDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
             val bmp = fetchFrame(clip.uriString, clip.kind, sourceMs, maxFrameDim)
             if (bmp != null) {
                 when {
-                    transProgress >= 1f -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f)
+                    transProgress >= 1f -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                     clip.transitionIn == TransitionType.FADE -> {
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f)
+                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
                     }
                     clip.transitionIn == TransitionType.DISSOLVE -> {
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f)
+                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
                     }
                     clip.transitionIn == TransitionType.SLIDE_LEFT -> {
                         val ease = 1f - (1f - transProgress) * (1f - transProgress)
-                        drawMainClip(canvas, width, height, bmp, clip, 1f, (1f - ease) * width, 1f)
+                        drawMainClip(canvas, width, height, bmp, clip, 1f, (1f - ease) * width, 1f, clipProg)
                     }
                     clip.transitionIn == TransitionType.ZOOM_IN -> {
                         val s = 1.25f - 0.25f * transProgress
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress.coerceAtLeast(0.2f), 0f, s)
+                        drawMainClip(canvas, width, height, bmp, clip, transProgress.coerceAtLeast(0.2f), 0f, s, clipProg)
                     }
-                    else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f)
+                    else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                 }
             }
         }
 
-        // 2. Overlay Layers (with real YCbCr Chroma Key + static image caching!)
+        // 2. Overlay Layers (with real YCbCr Chroma Key + Blending + Keyframes + static image caching!)
         val overlayMaxDim = if (isExport) max(width, height).coerceAtMost(960) else 480
         project.overlays.forEach { layer ->
             if (timeMs in layer.startMs..layer.endMs) {
+                val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
                 val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
                 if (layer.kind == MediaKind.IMAGE && effectiveKey.enabled) {
                     val cached = keyedImageOverlayCache[layer.id]
@@ -219,10 +225,9 @@ class FrameCompositor(
                         } else null
                     }
                     if (processed != null) {
-                        drawOverlayLayer(canvas, width, height, processed, layer)
+                        drawOverlayLayer(canvas, width, height, processed, layer, localMs)
                     }
                 } else {
-                    val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
                     val srcMs = if (layer.sourceDurationMs > 0L) {
                         layer.sourceTrimStartMs + (localMs % layer.sourceDurationMs.coerceAtLeast(1L))
                     } else 0L
@@ -231,7 +236,7 @@ class FrameCompositor(
                         val processed = if (effectiveKey.enabled) {
                             ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey, useReusableBuffer = isExport)
                         } else rawBmp
-                        drawOverlayLayer(canvas, width, height, processed, layer)
+                        drawOverlayLayer(canvas, width, height, processed, layer, localMs)
                         if (!isExport && processed !== rawBmp) processed.recycle()
                     }
                 }
@@ -300,7 +305,8 @@ class FrameCompositor(
         clip: VideoClip,
         alpha: Float,
         txOffset: Float,
-        extraScale: Float
+        extraScale: Float,
+        clipProgress: Float = 0f
     ) {
         val bw = bmp.width.toFloat().coerceAtLeast(1f)
         val bh = bmp.height.toFloat().coerceAtLeast(1f)
@@ -313,7 +319,18 @@ class FrameCompositor(
         } else {
             min(cw / effW, ch / effH)
         }
-        val finalScale = baseScale * clip.scale.coerceIn(0.5f, 3f) * extraScale
+        val p = clipProgress.coerceIn(0f, 1f)
+        val dynScale = if (clip.panZoomEnabled) {
+            clip.scale + (clip.endScale - clip.scale) * p
+        } else clip.scale
+        val dynOffX = if (clip.panZoomEnabled) {
+            clip.offsetX + (clip.endOffsetX - clip.offsetX) * p
+        } else clip.offsetX
+        val dynOffY = if (clip.panZoomEnabled) {
+            clip.offsetY + (clip.endOffsetY - clip.offsetY) * p
+        } else clip.offsetY
+
+        val finalScale = baseScale * dynScale.coerceIn(0.5f, 3f) * extraScale
 
         drawMatrix.reset()
         drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
@@ -322,8 +339,8 @@ class FrameCompositor(
         val sy = finalScale * (if (clip.flipV) -1f else 1f)
         drawMatrix.postScale(sx, sy)
         drawMatrix.postTranslate(
-            cw / 2f + clip.offsetX * cw * 0.5f + txOffset,
-            ch / 2f + clip.offsetY * ch * 0.5f
+            cw / 2f + dynOffX * cw * 0.5f + txOffset,
+            ch / 2f + dynOffY * ch * 0.5f
         )
 
         paint.reset()
@@ -338,29 +355,75 @@ class FrameCompositor(
         paint.alpha = 255
     }
 
+    private fun interpolateKeyframes(
+        keyframes: List<LayerKeyframe>,
+        localMs: Long,
+        defaultX: Float,
+        defaultY: Float,
+        defaultScale: Float,
+        defaultRot: Float
+    ): FloatArray {
+        if (keyframes.isEmpty()) return floatArrayOf(defaultX, defaultY, defaultScale, defaultRot)
+        val sorted = keyframes.sortedBy { it.offsetMs }
+        if (localMs <= sorted.first().offsetMs) {
+            val k = sorted.first()
+            return floatArrayOf(k.x, k.y, k.scale, k.rotationDeg)
+        }
+        if (localMs >= sorted.last().offsetMs) {
+            val k = sorted.last()
+            return floatArrayOf(k.x, k.y, k.scale, k.rotationDeg)
+        }
+        for (i in 0 until sorted.size - 1) {
+            val a = sorted[i]
+            val b = sorted[i + 1]
+            if (localMs in a.offsetMs..b.offsetMs) {
+                val span = (b.offsetMs - a.offsetMs).coerceAtLeast(1L).toFloat()
+                val t = ((localMs - a.offsetMs).toFloat() / span).coerceIn(0f, 1f)
+                return floatArrayOf(
+                    a.x + (b.x - a.x) * t,
+                    a.y + (b.y - a.y) * t,
+                    a.scale + (b.scale - a.scale) * t,
+                    a.rotationDeg + (b.rotationDeg - a.rotationDeg) * t
+                )
+            }
+        }
+        return floatArrayOf(defaultX, defaultY, defaultScale, defaultRot)
+    }
+
     private fun drawOverlayLayer(
         canvas: Canvas,
         cw: Int,
         ch: Int,
         bmp: Bitmap,
-        layer: OverlayLayer
+        layer: OverlayLayer,
+        localMs: Long = 0L
     ) {
+        val kf = interpolateKeyframes(layer.keyframes, localMs, layer.x, layer.y, layer.scale, layer.rotationDeg)
         val bw = bmp.width.toFloat().coerceAtLeast(1f)
         val bh = bmp.height.toFloat().coerceAtLeast(1f)
-        val targetW = cw * layer.scale.coerceIn(0.15f, 1.5f)
+        val targetW = cw * kf[2].coerceIn(0.15f, 2.0f)
         val s = targetW / bw
 
         drawMatrix.reset()
         drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
         drawMatrix.postScale(if (layer.flipH) -s else s, s)
-        drawMatrix.postRotate(layer.rotationDeg)
-        drawMatrix.postTranslate(cw * layer.x, ch * layer.y)
+        drawMatrix.postRotate(kf[3])
+        drawMatrix.postTranslate(cw * kf[0], ch * kf[1])
 
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
         paint.alpha = (layer.opacity.coerceIn(0f, 1f) * 255).toInt()
+        paint.xfermode = when (layer.blendMode) {
+            OverlayBlendMode.NORMAL -> null
+            OverlayBlendMode.SCREEN -> PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            OverlayBlendMode.MULTIPLY -> PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+            OverlayBlendMode.OVERLAY -> PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
+            OverlayBlendMode.DARKEN -> PorterDuffXfermode(PorterDuff.Mode.DARKEN)
+            OverlayBlendMode.LIGHTEN -> PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+        }
         canvas.drawBitmap(bmp, drawMatrix, paint)
+        paint.xfermode = null
         paint.alpha = 255
     }
 
@@ -469,29 +532,49 @@ class FrameCompositor(
         canvas.drawPath(strokePath, strokePaint)
     }
 
+    private data class AnimValues(
+        val alpha: Float,
+        val scaleMul: Float,
+        val txFrac: Float = 0f,
+        val tyFrac: Float = 0f,
+        val rotOffset: Float = 0f
+    )
+
     private fun computeAnimValues(
         animation: TextAnimation,
         localMs: Long,
         durationMs: Long
-    ): Triple<Float, Float, Float> { // alpha, scaleMul, translateYFraction
-        val inDur = min(350L, durationMs / 3L).coerceAtLeast(1L)
+    ): AnimValues {
+        val inDur = min(380L, durationMs / 3L).coerceAtLeast(1L)
         val outDur = min(280L, durationMs / 4L).coerceAtLeast(1L)
         val inP = (localMs.toFloat() / inDur).coerceIn(0f, 1f)
         val outP = ((durationMs - localMs).toFloat() / outDur).coerceIn(0f, 1f)
         return when (animation) {
-            TextAnimation.NONE -> Triple(1f, 1f, 0f)
-            TextAnimation.FADE -> Triple(min(inP, outP), 1f, 0f)
+            TextAnimation.NONE -> AnimValues(1f, 1f)
+            TextAnimation.FADE -> AnimValues(min(inP, outP), 1f)
             TextAnimation.POP -> {
                 val popScale = if (inP < 0.7f) {
                     0.4f + (inP / 0.7f) * 0.72f
                 } else {
                     1.12f - ((inP - 0.7f) / 0.3f) * 0.12f
                 }
-                Triple(min(inP * 2f, outP).coerceIn(0f, 1f), popScale, 0f)
+                AnimValues(min(inP * 2f, outP).coerceIn(0f, 1f), popScale)
             }
             TextAnimation.SLIDE_UP -> {
                 val ease = 1f - (1f - inP) * (1f - inP)
-                Triple(min(inP, outP), 1f, (1f - ease) * 0.08f)
+                AnimValues(min(inP, outP), 1f, tyFrac = (1f - ease) * 0.09f)
+            }
+            TextAnimation.SLIDE_LEFT -> {
+                val ease = 1f - (1f - inP) * (1f - inP)
+                AnimValues(min(inP, outP), 1f, txFrac = (1f - ease) * 0.18f)
+            }
+            TextAnimation.SPIN_IN -> {
+                val ease = 1f - (1f - inP) * (1f - inP)
+                AnimValues(min(inP * 1.5f, outP).coerceIn(0f, 1f), 0.35f + ease * 0.65f, rotOffset = (1f - ease) * -180f)
+            }
+            TextAnimation.PULSE -> {
+                val wave = 1f + kotlin.math.sin((localMs / 240.0)).toFloat() * 0.07f
+                AnimValues(min(inP, outP), wave)
             }
         }
     }
@@ -503,19 +586,19 @@ class FrameCompositor(
         sticker: StickerLayer,
         timeMs: Long
     ) {
-        val (animAlpha, animScale, animTy) = computeAnimValues(
+        val anim = computeAnimValues(
             sticker.animation,
             (timeMs - sticker.startMs).coerceAtLeast(0L),
             sticker.durationMs
         )
-        val baseSize = min(cw, ch) * 0.14f * sticker.scale.coerceIn(0.4f, 3f) * animScale
+        val baseSize = min(cw, ch) * 0.14f * sticker.scale.coerceIn(0.4f, 3f) * anim.scaleMul
         stickerPaint.textSize = baseSize
-        stickerPaint.alpha = (sticker.opacity.coerceIn(0f, 1f) * animAlpha * 255).toInt()
+        stickerPaint.alpha = (sticker.opacity.coerceIn(0f, 1f) * anim.alpha * 255).toInt()
         val fm = stickerPaint.fontMetrics
         val baseline = -(fm.ascent + fm.descent) / 2f
         canvas.save()
-        canvas.translate(cw * sticker.x, ch * (sticker.y + animTy))
-        canvas.rotate(sticker.rotationDeg)
+        canvas.translate(cw * (sticker.x + anim.txFrac), ch * (sticker.y + anim.tyFrac))
+        canvas.rotate(sticker.rotationDeg + anim.rotOffset)
         canvas.drawText(sticker.emoji, 0f, baseline, stickerPaint)
         canvas.restore()
     }
@@ -528,12 +611,10 @@ class FrameCompositor(
         timeMs: Long
     ) {
         if (layer.text.isBlank()) return
-        val (animAlpha, animScale, animTy) = computeAnimValues(
-            layer.animation,
-            (timeMs - layer.startMs).coerceAtLeast(0L),
-            layer.durationMs
-        )
-        val basePx = min(cw, ch) * 0.068f * layer.scale.coerceIn(0.4f, 3f) * animScale
+        val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
+        val anim = computeAnimValues(layer.animation, localMs, layer.durationMs)
+        val kf = interpolateKeyframes(layer.keyframes, localMs, layer.x, layer.y, layer.scale, layer.rotationDeg)
+        val basePx = min(cw, ch) * 0.068f * kf[2].coerceIn(0.4f, 3f) * anim.scaleMul
         val maxTextW = (cw * 0.86f).toInt().coerceAtLeast(60)
         // Quantize font bucket slightly during animation so StaticLayouts are reused across frames
         val bucketPx = basePx.roundToInt().coerceAtLeast(8)
@@ -553,13 +634,13 @@ class FrameCompositor(
             textLayoutCache[key] = it
         }
 
-        val alphaInt = (animAlpha * 255).toInt().coerceIn(0, 255)
+        val alphaInt = (anim.alpha * 255).toInt().coerceIn(0, 255)
         cached.layout.paint.alpha = (Color.alpha(layer.textColorHex) * alphaInt) / 255
         cached.strokeLayout?.paint?.alpha = alphaInt
 
         canvas.save()
-        canvas.translate(cw * layer.x, ch * (layer.y + animTy))
-        canvas.rotate(layer.rotationDeg)
+        canvas.translate(cw * (kf[0] + anim.txFrac), ch * (kf[1] + anim.tyFrac))
+        canvas.rotate(kf[3] + anim.rotOffset)
 
         if (Color.alpha(layer.bgColorHex) > 0) {
             val padX = basePx * 0.45f
@@ -571,7 +652,7 @@ class FrameCompositor(
                 cached.textHeight / 2f + padY
             )
             bgPaint.color = layer.bgColorHex
-            bgPaint.alpha = (Color.alpha(layer.bgColorHex) * animAlpha).toInt().coerceIn(0, 255)
+            bgPaint.alpha = (Color.alpha(layer.bgColorHex) * anim.alpha).toInt().coerceIn(0, 255)
             canvas.drawRoundRect(tempRectF, basePx * 0.25f, basePx * 0.25f, bgPaint)
         }
 

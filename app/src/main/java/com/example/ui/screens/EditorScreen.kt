@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.UnfoldLess
@@ -72,6 +73,7 @@ import androidx.core.content.ContextCompat
 import com.example.model.EditorPanel
 import com.example.model.SelectedTrackItem
 import com.example.model.formatShortDuration
+import com.example.ui.components.BlendModePanel
 import com.example.ui.components.ChromaKeyPanel
 import com.example.ui.components.EffectEditPanel
 import com.example.ui.components.FilterAndAdjustPanel
@@ -80,6 +82,7 @@ import com.example.ui.components.KineMediaWheel
 import com.example.ui.components.KinePropertiesGrid
 import com.example.ui.components.MultiTrackTimeline
 import com.example.ui.components.OverlayPropsPanel
+import com.example.ui.components.PanZoomPanel
 import com.example.ui.components.SpeedPanel
 import com.example.ui.components.StickerPickerPanel
 import com.example.ui.components.StudioPreviewCanvas
@@ -201,6 +204,17 @@ fun EditorScreen(
     val isDrawingMode = state.activePanel == EditorPanel.HANDWRITING
 
     val hasSelection = state.selectedItem !is SelectedTrackItem.None
+    val canKeyframe = state.selectedItem is SelectedTrackItem.Overlay || state.selectedItem is SelectedTrackItem.Text
+    val toggleOrientation = {
+        val act = context as? android.app.Activity
+        if (act != null) {
+            act.requestedOrientation = if (act.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } else {
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -228,12 +242,19 @@ fun EditorScreen(
                         canUndo = state.canUndo,
                         canRedo = state.canRedo,
                         hasSelection = hasSelection,
+                        canKeyframe = canKeyframe,
                         expanded = expandTimeline,
                         ratioLabel = project.aspectRatio.label,
-                        onBack = { viewModel.goHome() },
+                        onBack = {
+                            (context as? android.app.Activity)?.requestedOrientation =
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            viewModel.goHome()
+                        },
                         onUndo = { viewModel.undo() },
                         onRedo = { viewModel.redo() },
                         onCaptureFrame = { viewModel.captureCurrentFrame() },
+                        onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
+                        onRotateEditor = toggleOrientation,
                         onToggleRatio = { viewModel.toggleAspectRatio() },
                         onToggleExpand = { expandTimeline = !expandTimeline },
                         onDelete = { viewModel.deleteSelectedItem() }
@@ -317,6 +338,7 @@ fun EditorScreen(
                                 onDelete = { viewModel.deleteSelectedItem() },
                                 onChromaQuickOpen = openChromaQuick,
                                 onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
+                                onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
                                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp)
                             )
                         } else {
@@ -439,12 +461,15 @@ fun EditorScreen(
                         canUndo = state.canUndo,
                         canRedo = state.canRedo,
                         hasSelection = hasSelection,
+                        canKeyframe = canKeyframe,
                         expanded = expandTimeline,
                         ratioLabel = null,
                         onBack = null,
                         onUndo = { viewModel.undo() },
                         onRedo = { viewModel.redo() },
                         onCaptureFrame = { viewModel.captureCurrentFrame() },
+                        onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
+                        onRotateEditor = toggleOrientation,
                         onToggleRatio = { viewModel.toggleAspectRatio() },
                         onToggleExpand = { expandTimeline = !expandTimeline },
                         onDelete = { viewModel.deleteSelectedItem() }
@@ -496,6 +521,7 @@ fun EditorScreen(
                             onDelete = { viewModel.deleteSelectedItem() },
                             onChromaQuickOpen = openChromaQuick,
                             onMoveClip = { dir -> viewModel.moveSelectedClip(dir) },
+                            onAddKeyframe = { viewModel.addKeyframeForSelectedLayer() },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -623,6 +649,10 @@ fun EditorScreen(
                         EditorPanel.TRIM -> TrimPanel(
                             clip = selectedMainClip,
                             onUpdateClip = { fn -> viewModel.updateSelectedMainClip(false, fn) },
+                            onTrimLeft = { viewModel.trimClipToLeftOfPlayhead() },
+                            onTrimRight = { viewModel.trimClipToRightOfPlayhead() },
+                            onSplit = { viewModel.splitAtPlayhead() },
+                            onFreezeFrame = { viewModel.insertFreezeFrameAtPlayhead() },
                             onClose = viewModel::closePanel
                         )
                         EditorPanel.TRANSFORM -> TransformPanel(
@@ -684,6 +714,16 @@ fun EditorScreen(
                             onClearAll = viewModel::clearAllHandwriting,
                             onClose = viewModel::closePanel
                         )
+                        EditorPanel.BLEND_MODE -> BlendModePanel(
+                            overlay = selectedOverlay,
+                            onUpdateOverlay = { fn -> viewModel.updateSelectedOverlay(false, fn) },
+                            onClose = viewModel::closePanel
+                        )
+                        EditorPanel.PAN_ZOOM -> PanZoomPanel(
+                            clip = selectedMainClip,
+                            onUpdateClip = { fn -> viewModel.updateSelectedMainClip(false, fn) },
+                            onClose = viewModel::closePanel
+                        )
                         EditorPanel.NONE -> Unit
                     }
                 }
@@ -729,12 +769,15 @@ private fun KineLeftRail(
     canUndo: Boolean,
     canRedo: Boolean,
     hasSelection: Boolean,
+    canKeyframe: Boolean,
     expanded: Boolean,
     ratioLabel: String?,
     onBack: (() -> Unit)?,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onCaptureFrame: () -> Unit,
+    onAddKeyframe: () -> Unit,
+    onRotateEditor: () -> Unit,
     onToggleRatio: () -> Unit,
     onToggleExpand: () -> Unit,
     onDelete: () -> Unit
@@ -755,6 +798,17 @@ private fun KineLeftRail(
         RailIconBtn(Icons.AutoMirrored.Rounded.Undo, "Undo", if (canUndo) Color.White else StudioTextSecondary.copy(alpha = 0.35f), enabled = canUndo, onClick = onUndo)
         RailIconBtn(Icons.AutoMirrored.Rounded.Redo, "Redo", if (canRedo) Color.White else StudioTextSecondary.copy(alpha = 0.35f), enabled = canRedo, onClick = onRedo)
         RailIconBtn(Icons.Rounded.CameraAlt, "Capture frame", ChromaTeal, onClick = onCaptureFrame)
+        if (canKeyframe) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(onClick = onAddKeyframe),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("◆+", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = KineYellow)
+            }
+        }
+        RailIconBtn(Icons.Rounded.ScreenRotation, "Rotate editor", StudioTextSecondary, onClick = onRotateEditor)
         if (ratioLabel != null) {
             Box(
                 modifier = Modifier

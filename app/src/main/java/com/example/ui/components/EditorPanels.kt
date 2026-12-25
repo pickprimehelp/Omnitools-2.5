@@ -24,15 +24,19 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -64,6 +68,7 @@ import com.example.model.AudioTrack
 import com.example.model.ChromaKeySettings
 import com.example.model.EffectLayer
 import com.example.model.EffectType
+import com.example.model.OverlayBlendMode
 import com.example.model.OverlayLayer
 import com.example.model.TextAnimation
 import com.example.model.TextFontStyle
@@ -392,19 +397,48 @@ fun SpeedPanel(
 fun TrimPanel(
     clip: VideoClip?,
     onUpdateClip: ((VideoClip) -> VideoClip) -> Unit,
+    onTrimLeft: () -> Unit = {},
+    onTrimRight: () -> Unit = {},
+    onSplit: () -> Unit = {},
+    onFreezeFrame: () -> Unit = {},
     onClose: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("trim_scissors_panel")
     ) {
-        PanelHeader("Trim Clip", accent = CinemaCrimson, onClose = onClose)
+        PanelHeader("Trim / Split (Scissors)", accent = Color(0xFFFFD600), onClose = onClose)
         if (clip == null) {
             Text("Select a main clip first.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
             return@Column
         }
+        // Iconic KineMaster 4-button scissors actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(onClick = onTrimLeft, modifier = Modifier.weight(1f).height(48.dp)) {
+                Text("Trim L", maxLines = 1, fontSize = 11.sp, color = Color(0xFFFFD600), fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = onTrimRight, modifier = Modifier.weight(1f).height(48.dp)) {
+                Text("Trim R", maxLines = 1, fontSize = 11.sp, color = Color(0xFFFFD600), fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = onSplit, modifier = Modifier.weight(1f).height(48.dp)) {
+                Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                Spacer(Modifier.width(3.dp))
+                Text("Split", maxLines = 1, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = onFreezeFrame, modifier = Modifier.weight(1f).height(48.dp)) {
+                Icon(Icons.Rounded.PauseCircleOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = ChromaTeal)
+                Spacer(Modifier.width(2.dp))
+                Text("Freeze", maxLines = 1, fontSize = 11.sp, color = ChromaTeal, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         val maxDur = clip.originalDurationMs.coerceAtLeast(1000L).toFloat()
         LabeledSlider(
             label = "Start Trim",
@@ -952,4 +986,109 @@ fun HandwritingPanel(
         Spacer(Modifier.height(4.dp))
     }
 }
+
+@Composable
+fun BlendModePanel(
+    overlay: OverlayLayer?,
+    onUpdateOverlay: ((OverlayLayer) -> OverlayLayer) -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("blend_mode_panel")
+    ) {
+        PanelHeader("Blending Mode", accent = ChromaTeal, onClose = onClose)
+        if (overlay == null) {
+            Text("Select an overlay layer first.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OverlayBlendMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = overlay.blendMode == mode,
+                    onClick = { onUpdateOverlay { it.copy(blendMode = mode) } },
+                    leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(mode.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ChromaTeal.copy(alpha = 0.3f),
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        LabeledSlider(
+            label = "Blend Opacity",
+            valueText = "${(overlay.opacity * 100).toInt()}%",
+            value = overlay.opacity,
+            range = 0.05f..1f,
+            accent = ChromaTeal,
+            onValueChange = { o -> onUpdateOverlay { it.copy(opacity = o) } }
+        )
+        Text(
+            "Tip: Use 'Screen' for black-screen light leaks, sparks & fire overlays.",
+            style = MaterialTheme.typography.labelSmall,
+            color = StudioTextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+fun PanZoomPanel(
+    clip: VideoClip?,
+    onUpdateClip: ((VideoClip) -> VideoClip) -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioPanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("pan_zoom_panel")
+    ) {
+        PanelHeader("Pan & Zoom (Ken Burns)", accent = Color(0xFFFFD600), onClose = onClose)
+        if (clip == null) {
+            Text("Select a video or photo clip first.", color = StudioTextSecondary, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(StudioCard)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = Color(0xFFFFD600))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Smooth Pan & Zoom", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Text("Animate camera from Start to End position", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
+                }
+            }
+            Switch(
+                checked = clip.panZoomEnabled,
+                onCheckedChange = { enabled -> onUpdateClip { it.copy(panZoomEnabled = enabled) } }
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        LabeledSlider("Start Zoom", "${(clip.scale * 100).toInt()}%", clip.scale, 1f..2.5f, { z -> onUpdateClip { it.copy(scale = z) } }, accent = Color(0xFFFFD600))
+        LabeledSlider("End Zoom", "${(clip.endScale * 100).toInt()}%", clip.endScale, 1f..2.5f, { z -> onUpdateClip { it.copy(endScale = z, panZoomEnabled = true) } }, accent = ChromaTeal)
+        LabeledSlider("End Pan X", "${(clip.endOffsetX * 100).toInt()}%", clip.endOffsetX, -0.5f..0.5f, { x -> onUpdateClip { it.copy(endOffsetX = x, panZoomEnabled = true) } }, accent = ChromaTeal)
+        LabeledSlider("End Pan Y", "${(clip.endOffsetY * 100).toInt()}%", clip.endOffsetY, -0.5f..0.5f, { y -> onUpdateClip { it.copy(endOffsetY = y, panZoomEnabled = true) } }, accent = ChromaTeal)
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
 
