@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Videocam
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -104,6 +107,8 @@ import com.example.ui.theme.StudioPanel
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioTextPrimary
 import com.example.ui.theme.StudioTextSecondary
+import com.example.util.AppShareAndRate
+import com.example.util.RateAppDialog
 import java.io.File
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
@@ -171,9 +176,11 @@ fun StudioHomeScreen(
     onDeleteProject: (String) -> Unit,
     onOpenSeoTools: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var activeTab by remember { mutableStateOf(HomeTab.CREATE) }
     var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showRateDialog by remember { mutableStateOf(false) }
     var draftRatio by remember { mutableStateOf(AspectRatioMode.PORTRAIT_9_16) }
     var draftTitle by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<VideoProject?>(null) }
@@ -264,6 +271,8 @@ fun StudioHomeScreen(
                             draftTitle = "Project ${projects.size + 1}"
                             showCreateDialog = true
                         },
+                        onShareApp = { AppShareAndRate.shareApp(context) },
+                        onRateApp = { showRateDialog = true },
                         showCreateButton = activeTab == HomeTab.PROJECTS
                     )
                 }
@@ -469,6 +478,70 @@ fun StudioHomeScreen(
                             )
                         }
                     }
+
+                    // Share App & Rate Us Cards
+                    item {
+                        Surface(
+                            color = StudioCard,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, ChromaTeal.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                .clickable { AppShareAndRate.shareApp(context) }
+                                .testTag("home_share_app_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share App",
+                                    tint = ChromaTeal,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Share App",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Surface(
+                            color = StudioCard,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, KineYellow.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable { showRateDialog = true }
+                                .testTag("home_rate_app_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = "Rate App",
+                                    tint = KineYellow,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Rate Us",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 } else {
                     // PROJECTS TAB — Search bar + full grid
                     item(span = { GridItemSpan(2) }) {
@@ -649,11 +722,20 @@ fun StudioHomeScreen(
             }
         )
     }
+
+    if (showRateDialog) {
+        RateAppDialog(
+            onDismiss = { showRateDialog = false },
+            onRateOnPlayStore = { AppShareAndRate.openPlayStoreRating(context) }
+        )
+    }
 }
 
 @Composable
 private fun StudioHomeHeader(
     onQuickCreate: () -> Unit,
+    onShareApp: () -> Unit,
+    onRateApp: () -> Unit,
     showCreateButton: Boolean
 ) {
     Row(
@@ -685,7 +767,7 @@ private fun StudioHomeHeader(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "YT Shorts • 16:9 • Chroma • Blur BG",
+                    text = "YT Shorts • 16:9 • Chroma • SEO",
                     style = MaterialTheme.typography.labelSmall,
                     color = KineYellow,
                     maxLines = 1,
@@ -706,18 +788,28 @@ private fun StudioHomeHeader(
                 Text("New", fontWeight = FontWeight.Bold)
             }
         } else {
-            Surface(
-                color = Color(0xFF0E2B1D),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.border(1.dp, Color(0xFF22C55E).copy(alpha = 0.6f), RoundedCornerShape(50))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onShareApp,
+                    modifier = Modifier.testTag("header_share_app_button")
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("CHROMA", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF86EFAC))
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share App",
+                        tint = ChromaTeal,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onRateApp,
+                    modifier = Modifier.testTag("header_rate_app_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Rate App",
+                        tint = KineYellow,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
