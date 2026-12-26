@@ -125,7 +125,7 @@ class FrameCompositor(
         imageCache.clear()
         keyedImageOverlayCache.values.forEach { (_, bmp) -> runCatching { if (!bmp.isRecycled) bmp.recycle() } }
         keyedImageOverlayCache.clear()
-        watermarkBitmap?.recycle()
+        watermarkBitmap?.let { runCatching { if (!it.isRecycled) it.recycle() } }
         watermarkBitmap = null
         watermarkKey = -1L
         textLayoutCache.clear()
@@ -161,79 +161,83 @@ class FrameCompositor(
         val maxFrameDim = if (isExport) max(width, height) else 640
 
         // 1. Main Video Track with Transitions
-        val active = findActiveClip(project, timeMs)
-        if (active != null) {
-            val (clip, localOutMs, prevClip) = active
-            val sourceMs = (clip.trimStartMs + (localOutMs * clip.speed).toLong())
-                .coerceIn(clip.trimStartMs, clip.trimEndMs)
+        runCatching {
+            val active = findActiveClip(project, timeMs)
+            if (active != null) {
+                val (clip, localOutMs, prevClip) = active
+                val sourceMs = (clip.trimStartMs + (localOutMs * clip.speed).toLong())
+                    .coerceIn(clip.trimStartMs, clip.trimEndMs)
 
-            val transDur = clip.transitionDurationMs.coerceIn(150L, clip.outputDurationMs / 2L)
-            val transProgress = if (clip.transitionIn != TransitionType.NONE && localOutMs < transDur) {
-                (localOutMs.toFloat() / transDur.toFloat()).coerceIn(0f, 1f)
-            } else 1f
+                val transDur = clip.transitionDurationMs.coerceIn(150L, (clip.outputDurationMs / 2L).coerceAtLeast(150L))
+                val transProgress = if (clip.transitionIn != TransitionType.NONE && localOutMs < transDur) {
+                    (localOutMs.toFloat() / transDur.toFloat()).coerceIn(0f, 1f)
+                } else 1f
 
-            // If dissolve/slide from previous clip, render previous clip tail behind
-            if (transProgress < 1f && prevClip != null &&
-                (clip.transitionIn == TransitionType.DISSOLVE || clip.transitionIn == TransitionType.SLIDE_LEFT)
-            ) {
-                val prevBmp = fetchFrame(prevClip.uriString, prevClip.kind, prevClip.trimEndMs, maxFrameDim)
-                if (prevBmp != null) {
-                    drawMainClip(canvas, width, height, prevBmp, prevClip, alpha = 1f, txOffset = 0f, extraScale = 1f)
+                // If dissolve/slide from previous clip, render previous clip tail behind
+                if (transProgress < 1f && prevClip != null &&
+                    (clip.transitionIn == TransitionType.DISSOLVE || clip.transitionIn == TransitionType.SLIDE_LEFT)
+                ) {
+                    val prevBmp = fetchFrame(prevClip.uriString, prevClip.kind, prevClip.trimEndMs, maxFrameDim)
+                    if (prevBmp != null && !prevBmp.isRecycled) {
+                        drawMainClip(canvas, width, height, prevBmp, prevClip, alpha = 1f, txOffset = 0f, extraScale = 1f)
+                    }
                 }
-            }
 
-            val clipProg = (localOutMs.toFloat() / clip.outputDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-            val rawBmp = fetchFrame(clip.uriString, clip.kind, sourceMs, maxFrameDim)
-            if (rawBmp != null) {
-                val effectiveMainKey = if (isExport) clip.chromaKey.copy(showMask = false) else clip.chromaKey
-                if (effectiveMainKey.enabled && !effectiveMainKey.showMask) {
-                    drawClipChromaBackground(canvas, width, height, clip, maxFrameDim)
-                } else if (clip.blurBackground && !clip.fitModeFill && !effectiveMainKey.enabled) {
-                    drawBlurredVideoBackground(canvas, width, height, rawBmp)
-                }
-                val bmp = if (effectiveMainKey.enabled) {
-                    ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveMainKey, useReusableBuffer = isExport)
-                } else rawBmp
+                val clipProg = (localOutMs.toFloat() / clip.outputDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val rawBmp = fetchFrame(clip.uriString, clip.kind, sourceMs, maxFrameDim)
+                if (rawBmp != null && !rawBmp.isRecycled) {
+                    val effectiveMainKey = if (isExport) clip.chromaKey.copy(showMask = false) else clip.chromaKey
+                    if (effectiveMainKey.enabled && !effectiveMainKey.showMask) {
+                        drawClipChromaBackground(canvas, width, height, clip, maxFrameDim)
+                    } else if (clip.blurBackground && !clip.fitModeFill && !effectiveMainKey.enabled) {
+                        drawBlurredVideoBackground(canvas, width, height, rawBmp)
+                    }
+                    val bmp = if (effectiveMainKey.enabled) {
+                        ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveMainKey, useReusableBuffer = isExport)
+                    } else rawBmp
 
-                when {
-                    transProgress >= 1f -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
-                    clip.transitionIn == TransitionType.FADE -> {
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
-                    }
-                    clip.transitionIn == TransitionType.DISSOLVE -> {
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
-                    }
-                    clip.transitionIn == TransitionType.SLIDE_LEFT -> {
-                        val ease = 1f - (1f - transProgress) * (1f - transProgress)
-                        drawMainClip(canvas, width, height, bmp, clip, 1f, (1f - ease) * width, 1f, clipProg)
-                    }
-                    clip.transitionIn == TransitionType.ZOOM_IN -> {
-                        val s = 1.25f - 0.25f * transProgress
-                        drawMainClip(canvas, width, height, bmp, clip, transProgress.coerceAtLeast(0.2f), 0f, s, clipProg)
-                    }
-                    clip.transitionIn == TransitionType.WIPE_UP -> {
-                        val ease = 1f - (1f - transProgress) * (1f - transProgress)
-                        canvas.save()
-                        canvas.clipRect(0f, height * (1f - ease), width.toFloat(), height.toFloat())
-                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
-                        canvas.restore()
-                    }
-                    clip.transitionIn == TransitionType.FLASH_WHITE -> {
-                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
-                        val flashAlpha = ((1f - transProgress) * 210f).toInt().coerceIn(0, 210)
-                        if (flashAlpha > 0) {
-                            paint.reset()
-                            paint.color = Color.argb(flashAlpha, 255, 255, 255)
-                            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                    if (!bmp.isRecycled) {
+                        when {
+                            transProgress >= 1f -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                            clip.transitionIn == TransitionType.FADE -> {
+                                drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
+                            }
+                            clip.transitionIn == TransitionType.DISSOLVE -> {
+                                drawMainClip(canvas, width, height, bmp, clip, transProgress, 0f, 1f, clipProg)
+                            }
+                            clip.transitionIn == TransitionType.SLIDE_LEFT -> {
+                                val ease = 1f - (1f - transProgress) * (1f - transProgress)
+                                drawMainClip(canvas, width, height, bmp, clip, 1f, (1f - ease) * width, 1f, clipProg)
+                            }
+                            clip.transitionIn == TransitionType.ZOOM_IN -> {
+                                val s = 1.25f - 0.25f * transProgress
+                                drawMainClip(canvas, width, height, bmp, clip, transProgress.coerceAtLeast(0.2f), 0f, s, clipProg)
+                            }
+                            clip.transitionIn == TransitionType.WIPE_UP -> {
+                                val ease = 1f - (1f - transProgress) * (1f - transProgress)
+                                canvas.save()
+                                canvas.clipRect(0f, height * (1f - ease), width.toFloat(), height.toFloat())
+                                drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                                canvas.restore()
+                            }
+                            clip.transitionIn == TransitionType.FLASH_WHITE -> {
+                                drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                                val flashAlpha = ((1f - transProgress) * 210f).toInt().coerceIn(0, 210)
+                                if (flashAlpha > 0) {
+                                    paint.reset()
+                                    paint.color = Color.argb(flashAlpha, 255, 255, 255)
+                                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                                }
+                            }
+                            clip.transitionIn == TransitionType.GLITCH_ZOOM -> {
+                                val punch = 1f + (1f - transProgress) * (1f - transProgress) * 0.45f
+                                drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, punch, clipProg)
+                            }
+                            else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
                         }
                     }
-                    clip.transitionIn == TransitionType.GLITCH_ZOOM -> {
-                        val punch = 1f + (1f - transProgress) * (1f - transProgress) * 0.45f
-                        drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, punch, clipProg)
-                    }
-                    else -> drawMainClip(canvas, width, height, bmp, clip, 1f, 0f, 1f, clipProg)
+                    if (!isExport && bmp !== rawBmp && !bmp.isRecycled) bmp.recycle()
                 }
-                if (!isExport && bmp !== rawBmp) bmp.recycle()
             }
         }
 
@@ -241,35 +245,39 @@ class FrameCompositor(
         val overlayMaxDim = if (isExport) max(width, height).coerceAtMost(960) else 480
         project.overlays.forEach { layer ->
             if (timeMs in layer.startMs..layer.endMs) {
-                val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
-                val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
-                if (layer.kind == MediaKind.IMAGE && effectiveKey.enabled) {
-                    val cached = keyedImageOverlayCache[layer.id]
-                    val processed = if (cached != null && cached.first == effectiveKey && !cached.second.isRecycled) {
-                        cached.second
+                runCatching {
+                    val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
+                    val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
+                    if (layer.kind == MediaKind.IMAGE && effectiveKey.enabled) {
+                        val cached = keyedImageOverlayCache[layer.id]
+                        val processed = if (cached != null && cached.first == effectiveKey && !cached.second.isRecycled) {
+                            cached.second
+                        } else {
+                            val raw = fetchFrame(layer.uriString, MediaKind.IMAGE, 0L, overlayMaxDim)
+                            if (raw != null && !raw.isRecycled) {
+                                val keyed = ChromaKeyProcessor.applyChromaKey(raw, effectiveKey, useReusableBuffer = false)
+                                cached?.second?.let { old -> if (!old.isRecycled && old !== keyed) old.recycle() }
+                                keyedImageOverlayCache[layer.id] = effectiveKey to keyed
+                                keyed
+                            } else null
+                        }
+                        if (processed != null && !processed.isRecycled) {
+                            drawOverlayLayer(canvas, width, height, processed, layer, localMs)
+                        }
                     } else {
-                        val raw = fetchFrame(layer.uriString, MediaKind.IMAGE, 0L, overlayMaxDim)
-                        if (raw != null) {
-                            val keyed = ChromaKeyProcessor.applyChromaKey(raw, effectiveKey, useReusableBuffer = false)
-                            cached?.second?.let { old -> if (!old.isRecycled && old !== keyed) old.recycle() }
-                            keyedImageOverlayCache[layer.id] = effectiveKey to keyed
-                            keyed
-                        } else null
-                    }
-                    if (processed != null) {
-                        drawOverlayLayer(canvas, width, height, processed, layer, localMs)
-                    }
-                } else {
-                    val srcMs = if (layer.sourceDurationMs > 0L) {
-                        layer.sourceTrimStartMs + (localMs % layer.sourceDurationMs.coerceAtLeast(1L))
-                    } else 0L
-                    val rawBmp = fetchFrame(layer.uriString, layer.kind, srcMs, overlayMaxDim)
-                    if (rawBmp != null) {
-                        val processed = if (effectiveKey.enabled) {
-                            ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey, useReusableBuffer = isExport)
-                        } else rawBmp
-                        drawOverlayLayer(canvas, width, height, processed, layer, localMs)
-                        if (!isExport && processed !== rawBmp) processed.recycle()
+                        val srcMs = if (layer.sourceDurationMs > 0L) {
+                            layer.sourceTrimStartMs + (localMs % layer.sourceDurationMs.coerceAtLeast(1L))
+                        } else 0L
+                        val rawBmp = fetchFrame(layer.uriString, layer.kind, srcMs, overlayMaxDim)
+                        if (rawBmp != null && !rawBmp.isRecycled) {
+                            val processed = if (effectiveKey.enabled) {
+                                ChromaKeyProcessor.applyChromaKey(rawBmp, effectiveKey, useReusableBuffer = isExport)
+                            } else rawBmp
+                            if (!processed.isRecycled) {
+                                drawOverlayLayer(canvas, width, height, processed, layer, localMs)
+                            }
+                            if (!isExport && processed !== rawBmp && !processed.isRecycled) processed.recycle()
+                        }
                     }
                 }
             }
@@ -279,7 +287,7 @@ class FrameCompositor(
         if (project.effects.isNotEmpty()) {
             project.effects.forEach { fx ->
                 if (timeMs in fx.startMs..fx.endMs) {
-                    drawEffectLayer(canvas, width, height, fx, backingBitmap)
+                    runCatching { drawEffectLayer(canvas, width, height, fx, backingBitmap) }
                 }
             }
         }
@@ -288,7 +296,7 @@ class FrameCompositor(
         if (project.handwriting.isNotEmpty()) {
             project.handwriting.forEach { stroke ->
                 if (timeMs in stroke.startMs..stroke.endMs && stroke.points.size >= 2) {
-                    drawHandwritingStroke(canvas, width, height, stroke)
+                    runCatching { drawHandwritingStroke(canvas, width, height, stroke) }
                 }
             }
         }
@@ -296,20 +304,20 @@ class FrameCompositor(
         // 5. Sticker Layers (skip actively edited sticker so Compose renders it smoothly at 60fps)
         project.stickers.forEach { sticker ->
             if (sticker.id != hiddenStickerId && timeMs in sticker.startMs..sticker.endMs) {
-                drawStickerLayer(canvas, width, height, sticker, timeMs)
+                runCatching { drawStickerLayer(canvas, width, height, sticker, timeMs) }
             }
         }
 
         // 6. Text Layers
         project.textLayers.forEach { text ->
             if (timeMs in text.startMs..text.endMs) {
-                drawTextLayer(canvas, width, height, text, timeMs)
+                runCatching { drawTextLayer(canvas, width, height, text, timeMs) }
             }
         }
 
         // 7. Watermark (removed ONLY after Rewarded Ad unlock!)
         if (showWatermark) {
-            drawWatermarkCached(canvas, width, height)
+            runCatching { drawWatermarkCached(canvas, width, height) }
         }
     }
 
@@ -367,21 +375,25 @@ class FrameCompositor(
         ch: Int,
         src: Bitmap
     ) {
+        if (src.isRecycled) return
         val sw = 28
         val sh = (sw * (src.height.toFloat() / src.width.coerceAtLeast(1).toFloat())).roundToInt().coerceIn(16, 48)
-        val tiny = Bitmap.createScaledBitmap(src, sw, sh, true)
-        val coverScale = max(cw.toFloat() / tiny.width.toFloat(), ch.toFloat() / tiny.height.toFloat())
-        drawMatrix.reset()
-        drawMatrix.postTranslate(-tiny.width / 2f, -tiny.height / 2f)
-        drawMatrix.postScale(coverScale, coverScale)
-        drawMatrix.postTranslate(cw / 2f, ch / 2f)
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.isFilterBitmap = true
-        canvas.drawBitmap(tiny, drawMatrix, paint)
-        paint.color = Color.argb(85, 0, 0, 0)
-        canvas.drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), paint)
-        if (tiny !== src) tiny.recycle()
+        val tiny = runCatching { Bitmap.createScaledBitmap(src, sw, sh, true) }.getOrNull() ?: return
+        try {
+            val coverScale = max(cw.toFloat() / tiny.width.toFloat(), ch.toFloat() / tiny.height.toFloat())
+            drawMatrix.reset()
+            drawMatrix.postTranslate(-tiny.width / 2f, -tiny.height / 2f)
+            drawMatrix.postScale(coverScale, coverScale)
+            drawMatrix.postTranslate(cw / 2f, ch / 2f)
+            paint.reset()
+            paint.isAntiAlias = true
+            paint.isFilterBitmap = true
+            canvas.drawBitmap(tiny, drawMatrix, paint)
+            paint.color = Color.argb(85, 0, 0, 0)
+            canvas.drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), paint)
+        } finally {
+            if (tiny !== src && !tiny.isRecycled) tiny.recycle()
+        }
     }
 
     private fun drawMainClip(
@@ -831,7 +843,7 @@ class FrameCompositor(
             val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
             c.drawText(label, rect.left + padH + dotR * 3.2f, baseline, textPaint)
 
-            watermarkBitmap?.recycle()
+            watermarkBitmap?.let { old -> if (!old.isRecycled) old.recycle() }
             watermarkBitmap = created
             watermarkKey = sizeKey
             created

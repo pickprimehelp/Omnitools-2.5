@@ -47,9 +47,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 enum class StudioDestination { HOME, EDITOR, EXPORT }
 
@@ -102,9 +105,21 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     private var voicePollJob: Job? = null
     private var saveJob: Job? = null
 
+    private val previewExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "yt-preview-render").apply { isDaemon = true }
+    }
+    private val previewDispatcher = previewExecutor.asCoroutineDispatcher()
+    private val previewRenderSeq = AtomicLong(0L)
+    @Volatile private var isCleared = false
+
     private var previewCompositor: FrameCompositor? = null
     private val activeAudioPlayers = HashMap<String, MediaPlayer>()
+    private val preparingAudioKeys = HashSet<String>()
+    private val failedAudioKeys = HashSet<String>()
+    private var playbackSessionId = 0L
     private var musicPreviewPlayer: MediaPlayer? = null
+    private var musicPreviewJob: Job? = null
+    private var musicPreviewSessionId = 0L
     private var lastThrottledRenderWallMs: Long = 0L
 
     init {
@@ -115,13 +130,22 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
+        isCleared = true
         stopPlayback()
         stopMusicPreview()
         reverseJob?.cancel()
+        exportJob?.cancel()
+        previewRenderJob?.cancel()
+        voicePollJob?.cancel()
         voiceRecorder.cancel()
         releaseAudioPlayers()
-        previewCompositor?.release()
-        previewCompositor = null
+        runCatching {
+            previewExecutor.execute {
+                runCatching { previewCompositor?.release() }
+                previewCompositor = null
+            }
+            previewExecutor.shutdown()
+        }
         super.onCleared()
     }
 
@@ -169,6 +193,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         stopPlayback()
         undoStack.clear()
         redoStack.clear()
+        failedAudioKeys.clear()
         _uiState.update {
             it.copy(
                 activeProject = project,
@@ -182,7 +207,8 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 canRedo = false,
                 exportSettings = ExportSettings(removeWatermark = false),
                 exportState = ExportState.Idle,
-                watermarkUnlocked = false
+                watermarkUnlocked = false,
+                previewBitmap = null
             )
         }
         loadFilmstripsForProject(project)
@@ -497,36 +523,62 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
         stopPlayback()
         stopMusicPreview()
-        viewModelScope.launch {
+        val session = ++musicPreviewSessionId
+        musicPreviewJob = viewModelScope.launch {
             _uiState.update { it.copy(busyMusicId = track.id) }
             val result = runCatching { RoyaltyFreeMusicLibrary.getOrGenerateTrackFile(appContext, track) }
+            if (isCleared || session != musicPreviewSessionId) return@launch
             _uiState.update { it.copy(busyMusicId = null) }
             val file = result.getOrNull() ?: run {
                 showToastStatus("Could not preview track")
                 return@launch
             }
-            runCatching {
-                val mp = MediaPlayer().apply {
-                    setDataSource(file.absolutePath)
-                    setOnCompletionListener {
-                        stopMusicPreview()
+            val prepared = withContext(Dispatchers.IO) {
+                var mp: MediaPlayer? = null
+                runCatching {
+                    mp = MediaPlayer().apply {
+                        setOnErrorListener { _, _, _ -> true }
+                        setDataSource(file.absolutePath)
+                        prepare()
                     }
-                    prepare()
-                    start()
+                    mp
+                }.onFailure {
+                    runCatching { mp?.release() }
+                }.getOrNull()
+            }
+            if (prepared == null) {
+                if (session == musicPreviewSessionId) showToastStatus("Audio preview failed")
+                return@launch
+            }
+            if (isCleared || session != musicPreviewSessionId) {
+                runCatching { prepared.release() }
+                return@launch
+            }
+            runCatching {
+                prepared.setOnCompletionListener {
+                    if (session == musicPreviewSessionId) stopMusicPreview()
                 }
-                musicPreviewPlayer = mp
+                prepared.start()
+                musicPreviewPlayer = prepared
                 _uiState.update { it.copy(previewingMusicId = track.id) }
             }.onFailure {
+                runCatching { prepared.release() }
                 showToastStatus("Audio preview failed")
             }
         }
     }
 
     fun stopMusicPreview() {
-        runCatching { musicPreviewPlayer?.stop() }
-        runCatching { musicPreviewPlayer?.release() }
+        musicPreviewSessionId++
+        musicPreviewJob?.cancel()
+        musicPreviewJob = null
+        val mp = musicPreviewPlayer
         musicPreviewPlayer = null
-        _uiState.update { it.copy(previewingMusicId = null) }
+        if (mp != null) {
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+        _uiState.update { it.copy(previewingMusicId = null, busyMusicId = null) }
     }
 
     fun addRoyaltyFreeTrack(track: RoyaltyFreeTrack) {
@@ -1459,7 +1511,35 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         if (!_uiState.value.isPlaying) {
             requestPreviewFrame()
         } else {
-            syncAudioPlayback(target)
+            val session = ++playbackSessionId
+            preparingAudioKeys.clear()
+            releaseAudioPlayers()
+            syncAudioPlayback(session, target)
+            // Keep playback loop aligned to the new session
+            playbackJob?.cancel()
+            playbackJob = viewModelScope.launch {
+                var lastWall = System.currentTimeMillis()
+                var pos = target
+                while (isActive && _uiState.value.isPlaying && session == playbackSessionId) {
+                    val now = System.currentTimeMillis()
+                    val dt = (now - lastWall).coerceIn(0L, 120L)
+                    lastWall = now
+                    pos += dt
+                    val curMax = _uiState.value.activeProject?.totalDurationMs ?: maxDur
+                    if (pos >= curMax) {
+                        _uiState.update { it.copy(currentTimeMs = 0L, isPlaying = false) }
+                        playbackSessionId++
+                        releaseAudioPlayers()
+                        requestPreviewFrame()
+                        break
+                    }
+                    _uiState.update { it.copy(currentTimeMs = pos) }
+                    renderPreviewImmediate(pos, seq = previewRenderSeq.incrementAndGet())
+                    if (!_uiState.value.isPlaying || session != playbackSessionId) break
+                    syncAudioPlayback(session, pos)
+                    delay(42L)
+                }
+            }
         }
     }
 
@@ -1479,17 +1559,24 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         val totalDur = project.totalDurationMs
         if (totalDur <= 0L) return
 
+        stopMusicPreview()
+        previewRenderJob?.cancel()
+        releaseAudioPlayers()
+        failedAudioKeys.clear()
+        preparingAudioKeys.clear()
+        val sessionId = ++playbackSessionId
+
         var startPos = _uiState.value.currentTimeMs
         if (startPos >= totalDur - 100L) startPos = 0L
         _uiState.update { it.copy(isPlaying = true, currentTimeMs = startPos) }
 
-        syncAudioPlayback(startPos)
+        syncAudioPlayback(sessionId, startPos)
 
         playbackJob?.cancel()
         playbackJob = viewModelScope.launch {
             var lastWall = System.currentTimeMillis()
             var pos = startPos
-            while (isActive && _uiState.value.isPlaying) {
+            while (isActive && _uiState.value.isPlaying && sessionId == playbackSessionId) {
                 val now = System.currentTimeMillis()
                 val dt = (now - lastWall).coerceIn(0L, 120L)
                 lastWall = now
@@ -1497,26 +1584,30 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 val maxDur = _uiState.value.activeProject?.totalDurationMs ?: totalDur
                 if (pos >= maxDur) {
                     _uiState.update { it.copy(currentTimeMs = 0L, isPlaying = false) }
+                    playbackSessionId++
                     releaseAudioPlayers()
                     requestPreviewFrame()
                     break
                 }
                 _uiState.update { it.copy(currentTimeMs = pos) }
-                renderPreviewImmediate(pos)
-                syncAudioPlayback(pos)
-                delay(48L) // ~20fps smooth scrub/composite preview matching exact export output
+                renderPreviewImmediate(pos, seq = previewRenderSeq.incrementAndGet())
+                if (!_uiState.value.isPlaying || sessionId != playbackSessionId) break
+                syncAudioPlayback(sessionId, pos)
+                delay(42L)
             }
         }
     }
 
     fun stopPlayback() {
+        playbackSessionId++
         playbackJob?.cancel()
         playbackJob = null
+        preparingAudioKeys.clear()
         releaseAudioPlayers()
         _uiState.update { it.copy(isPlaying = false) }
     }
 
-    private fun syncAudioPlayback(timeMs: Long) {
+    private fun syncAudioPlayback(sessionId: Long, timeMs: Long) {
         val project = _uiState.value.activeProject ?: return
         val activeIds = mutableSetOf<String>()
 
@@ -1527,6 +1618,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             if (clip.kind == MediaKind.VIDEO && !clip.isMuted && timeMs in cursor until end) {
                 activeIds += clip.id
                 ensurePlayerPlaying(
+                    sessionId = sessionId,
                     key = clip.id,
                     uriString = clip.uriString,
                     seekMs = clip.trimStartMs + ((timeMs - cursor) * clip.speed).toLong(),
@@ -1540,6 +1632,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             if (ov.kind == MediaKind.VIDEO && !ov.isMuted && timeMs in ov.startMs until ov.endMs) {
                 activeIds += ov.id
                 ensurePlayerPlaying(
+                    sessionId = sessionId,
                     key = ov.id,
                     uriString = ov.uriString,
                     seekMs = ov.sourceTrimStartMs + ((timeMs - ov.startMs) % ov.sourceDurationMs.coerceAtLeast(1L)),
@@ -1552,6 +1645,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
             if (!tr.isMuted && timeMs in tr.startMs until tr.endMs) {
                 activeIds += tr.id
                 ensurePlayerPlaying(
+                    sessionId = sessionId,
                     key = tr.id,
                     uriString = tr.uriString,
                     seekMs = tr.sourceStartMs + (timeMs - tr.startMs),
@@ -1569,78 +1663,127 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun ensurePlayerPlaying(key: String, uriString: String, seekMs: Long, volume: Float) {
+    private fun ensurePlayerPlaying(
+        sessionId: Long,
+        key: String,
+        uriString: String,
+        seekMs: Long,
+        volume: Float
+    ) {
         val existing = activeAudioPlayers[key]
         if (existing != null) {
             runCatching {
-                existing.setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+                val v = volume.coerceIn(0f, 1f)
+                existing.setVolume(v, v)
                 if (!existing.isPlaying) existing.start()
+            }.onFailure {
+                activeAudioPlayers.remove(key)?.let { mp -> runCatching { mp.release() } }
+                failedAudioKeys += key
             }
             return
         }
-        runCatching {
-            val mp = MediaPlayer().apply {
-                val uri = Uri.parse(uriString)
-                if (uri.scheme == "file" && uri.path != null) {
-                    setDataSource(uri.path)
-                } else {
-                    setDataSource(appContext, uri)
-                }
-                prepare()
-                seekTo(seekMs.toInt().coerceAtLeast(0))
-                setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
-                start()
+        if (key in preparingAudioKeys || key in failedAudioKeys) return
+        preparingAudioKeys += key
+        val requestedAt = System.currentTimeMillis()
+        viewModelScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                var mp: MediaPlayer? = null
+                runCatching {
+                    mp = MediaPlayer().apply {
+                        setOnErrorListener { _, _, _ -> true }
+                        val uri = Uri.parse(uriString)
+                        if (uri.scheme == "file" && uri.path != null) {
+                            setDataSource(uri.path)
+                        } else {
+                            setDataSource(appContext, uri)
+                        }
+                        prepare()
+                    }
+                    mp
+                }.onFailure {
+                    runCatching { mp?.release() }
+                }.getOrNull()
             }
-            activeAudioPlayers[key] = mp
+            preparingAudioKeys.remove(key)
+            if (prepared == null) {
+                failedAudioKeys += key
+                return@launch
+            }
+            if (isCleared || sessionId != playbackSessionId || !_uiState.value.isPlaying || activeAudioPlayers.containsKey(key)) {
+                runCatching { prepared.release() }
+                return@launch
+            }
+            val elapsed = (System.currentTimeMillis() - requestedAt).coerceIn(0L, 400L)
+            val liveSeek = (seekMs + elapsed).toInt().coerceAtLeast(0)
+            runCatching {
+                val dur = prepared.duration
+                if (dur > 0) prepared.seekTo(liveSeek.coerceIn(0, (dur - 50).coerceAtLeast(0)))
+                val v = volume.coerceIn(0f, 1f)
+                prepared.setVolume(v, v)
+                prepared.start()
+                activeAudioPlayers[key] = prepared
+            }.onFailure {
+                runCatching { prepared.release() }
+                failedAudioKeys += key
+            }
         }
     }
 
     private fun releaseAudioPlayers() {
-        activeAudioPlayers.values.forEach { mp ->
+        val copy = activeAudioPlayers.values.toList()
+        activeAudioPlayers.clear()
+        copy.forEach { mp ->
             runCatching { mp.stop() }
             runCatching { mp.release() }
         }
-        activeAudioPlayers.clear()
     }
 
     // ---------- Preview Rendering & Filmstrips ----------
 
     fun requestPreviewFrame() {
+        if (isCleared) return
+        val seq = previewRenderSeq.incrementAndGet()
         previewRenderJob?.cancel()
         previewRenderJob = viewModelScope.launch {
-            renderPreviewImmediate(_uiState.value.currentTimeMs)
+            renderPreviewImmediate(_uiState.value.currentTimeMs, seq = seq)
         }
     }
 
-    private suspend fun renderPreviewImmediate(timeMs: Long) {
+    private suspend fun renderPreviewImmediate(timeMs: Long, seq: Long) {
+        if (isCleared) return
         val project = _uiState.value.activeProject ?: return
         val showWm = !_uiState.value.watermarkUnlocked
         val activeHiddenSticker = if (!_uiState.value.isPlaying) {
             (_uiState.value.selectedItem as? SelectedTrackItem.Sticker)?.id
         } else null
-        val bmp = withContext(Dispatchers.IO) {
-            val (w, h) = when (project.aspectRatio) {
-                AspectRatioMode.PORTRAIT_9_16 -> 432 to 768
-                AspectRatioMode.LANDSCAPE_16_9 -> 768 to 432
+        val bmp = runCatching {
+            withContext(previewDispatcher) {
+                if (isCleared || seq != previewRenderSeq.get()) return@withContext null
+                val (w, h) = when (project.aspectRatio) {
+                    AspectRatioMode.PORTRAIT_9_16 -> 432 to 768
+                    AspectRatioMode.LANDSCAPE_16_9 -> 768 to 432
+                }
+                val comp = previewCompositor ?: FrameCompositor(appContext, isExport = false).also {
+                    previewCompositor = it
+                }
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                comp.renderFrame(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    project = project,
+                    timeMs = timeMs,
+                    showWatermark = showWm,
+                    backingBitmap = out,
+                    hiddenStickerId = activeHiddenSticker
+                )
+                out
             }
-            val comp = previewCompositor ?: FrameCompositor(appContext, isExport = false).also {
-                previewCompositor = it
-            }
-            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            comp.renderFrame(
-                canvas = canvas,
-                width = w,
-                height = h,
-                project = project,
-                timeMs = timeMs,
-                showWatermark = showWm,
-                backingBitmap = out,
-                hiddenStickerId = activeHiddenSticker
-            )
-            out
+        }.getOrNull() ?: return
+        if (!isCleared && seq == previewRenderSeq.get()) {
+            _uiState.update { it.copy(previewBitmap = bmp) }
         }
-        _uiState.update { it.copy(previewBitmap = bmp) }
     }
 
     private fun loadFilmstripsForProject(project: VideoProject) {

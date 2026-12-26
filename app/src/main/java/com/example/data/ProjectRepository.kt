@@ -144,6 +144,7 @@ class ProjectRepository(private val context: Context) {
         put("offsetX", c.offsetX.toDouble())
         put("offsetY", c.offsetY.toDouble())
         put("fitModeFill", c.fitModeFill)
+        put("blurBackground", c.blurBackground)
         put("panZoomEnabled", c.panZoomEnabled)
         put("endScale", c.endScale.toDouble())
         put("endOffsetX", c.endOffsetX.toDouble())
@@ -335,6 +336,7 @@ class ProjectRepository(private val context: Context) {
             offsetX = j.optDouble("offsetX", 0.0).toFloat(),
             offsetY = j.optDouble("offsetY", 0.0).toFloat(),
             fitModeFill = j.optBoolean("fitModeFill", false),
+            blurBackground = j.optBoolean("blurBackground", false),
             panZoomEnabled = j.optBoolean("panZoomEnabled", false),
             endScale = j.optDouble("endScale", 1.25).toFloat(),
             endOffsetX = j.optDouble("endOffsetX", 0.0).toFloat(),

@@ -22,22 +22,50 @@ object ChromaKeyProcessor {
         0xFFFFFFFF.toInt() to "White"
     )
 
+    private val bufferLock = Any()
     private var reusablePixels: IntArray? = null
     private var reusableOut: Bitmap? = null
 
     /**
      * Studio-grade YCbCr chroma key removal with feathered alpha and spill suppression.
-     * Reuses pixel/bitmap buffers to keep export and preview fast with zero GC churn.
+     * Reuses pixel/bitmap buffers safely under lock when requested to avoid GC churn and races.
      */
     fun applyChromaKey(src: Bitmap, settings: ChromaKeySettings, useReusableBuffer: Boolean = false): Bitmap {
-        if (!settings.enabled) return src
+        if (!settings.enabled || src.isRecycled) return src
 
         val w = src.width
         val h = src.height
+        if (w <= 0 || h <= 0) return src
         val count = w * h
-        val pixels = if (useReusableBuffer) {
-            reusablePixels?.takeIf { it.size == count } ?: IntArray(count).also { reusablePixels = it }
-        } else IntArray(count)
+
+        if (useReusableBuffer) {
+            synchronized(bufferLock) {
+                if (src.isRecycled) return src
+                val pixels = reusablePixels?.takeIf { it.size == count }
+                    ?: IntArray(count).also { reusablePixels = it }
+                processPixels(src, pixels, w, h, count, settings)
+                val out = reusableOut?.takeIf { !it.isRecycled && it.width == w && it.height == h }
+                    ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { reusableOut = it }
+                out.setPixels(pixels, 0, w, 0, 0, w, h)
+                return out
+            }
+        } else {
+            val pixels = IntArray(count)
+            processPixels(src, pixels, w, h, count, settings)
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            out.setPixels(pixels, 0, w, 0, 0, w, h)
+            return out
+        }
+    }
+
+    private fun processPixels(
+        src: Bitmap,
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        count: Int,
+        settings: ChromaKeySettings
+    ) {
         src.getPixels(pixels, 0, w, 0, 0, w, h)
 
         val keyR = Color.red(settings.keyColorHex)
@@ -103,15 +131,6 @@ object ChromaKeyProcessor {
                 (newA shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
-
-        val out = if (useReusableBuffer) {
-            reusableOut?.takeIf { !it.isRecycled && it.width == w && it.height == h }
-                ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { reusableOut = it }
-        } else {
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        }
-        out.setPixels(pixels, 0, w, 0, 0, w, h)
-        return out
     }
 
     /**

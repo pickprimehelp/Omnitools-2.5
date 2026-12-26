@@ -178,6 +178,8 @@ fun StudioPreviewCanvas(
                             val hit = hitTestVisibleLayer(latestProject, latestTimeMs, nx, ny)
                             if (hit != null) {
                                 latestSelect(hit)
+                            } else {
+                                latestSelect(SelectedTrackItem.None)
                             }
                         }
                     }
@@ -211,7 +213,7 @@ fun StudioPreviewCanvas(
                         onAddMedia = onAddMedia
                     )
                 }
-                previewBitmap != null -> {
+                previewBitmap != null && !previewBitmap.isRecycled -> {
                     Image(
                         bitmap = previewBitmap.asImageBitmap(),
                         contentDescription = "Video preview frame",
@@ -240,12 +242,14 @@ fun StudioPreviewCanvas(
             // =========================================================================
             // LIVE 60fps INTERACTIVE BOUNDING BOX & CORNER HANDLES (KineMaster-style!)
             // Works smoothly for Sticker (with live emoji!), Text, Overlay & FX Effect
+            // Shows golden center-snap guidelines when aligned near horizontal/vertical center
             // =========================================================================
             if (!isDrawingMode && !isPlaying && project.mainClips.isNotEmpty()) {
                 when (selectedItem) {
                     is SelectedTrackItem.Sticker -> {
                         val sticker = project.stickers.find { it.id == selectedItem.id }
-                        if (sticker != null) {
+                        if (sticker != null && currentTimeMs in sticker.startMs..sticker.endMs) {
+                            CenterSnapGuidelines(sticker.x, sticker.y)
                             val sizePx = (minDimPx * 0.16f * sticker.scale.coerceIn(0.25f, 3.5f))
                                 .coerceIn(48f, minDimPx * 0.9f)
                             val fontSp = with(density) { (minDimPx * 0.135f * sticker.scale.coerceIn(0.25f, 3.5f)).toSp() }
@@ -277,7 +281,8 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Text -> {
                         val textLayer = project.textLayers.find { it.id == selectedItem.id }
-                        if (textLayer != null) {
+                        if (textLayer != null && currentTimeMs in textLayer.startMs..textLayer.endMs) {
+                            CenterSnapGuidelines(textLayer.x, textLayer.y)
                             val estW = (canvasWidthPx * (0.42f * textLayer.scale).coerceIn(0.22f, 0.92f))
                             val estH = (minDimPx * (0.14f * textLayer.scale).coerceIn(0.10f, 0.45f))
                             InteractiveLayerBox(
@@ -298,7 +303,8 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Overlay -> {
                         val ov = project.overlays.find { it.id == selectedItem.id }
-                        if (ov != null) {
+                        if (ov != null && currentTimeMs in ov.startMs..ov.endMs) {
+                            CenterSnapGuidelines(ov.x, ov.y)
                             val estW = (canvasWidthPx * ov.scale.coerceIn(0.18f, 0.98f))
                             val estH = (estW * 0.72f).coerceIn(with(density) { 48.dp.toPx() }, canvasHeightPx * 0.95f)
                             InteractiveLayerBox(
@@ -319,7 +325,8 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Effect -> {
                         val fx = project.effects.find { it.id == selectedItem.id }
-                        if (fx != null) {
+                        if (fx != null && currentTimeMs in fx.startMs..fx.endMs) {
+                            CenterSnapGuidelines(fx.x, fx.y)
                             InteractiveLayerBox(
                                 centerX = fx.x * canvasWidthPx,
                                 centerY = fx.y * canvasHeightPx,
@@ -465,9 +472,35 @@ fun StudioPreviewCanvas(
     }
 }
 
+@Composable
+private fun CenterSnapGuidelines(cx: Float, cy: Float) {
+    val showV = abs(cx - 0.5f) < 0.025f
+    val showH = abs(cy - 0.5f) < 0.025f
+    if (!showV && !showH) return
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        if (showV) {
+            drawLine(
+                color = KineYellow.copy(alpha = 0.85f),
+                start = androidx.compose.ui.geometry.Offset(size.width / 2f, 0f),
+                end = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height),
+                strokeWidth = 2f
+            )
+        }
+        if (showH) {
+            drawLine(
+                color = KineYellow.copy(alpha = 0.85f),
+                start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+                end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
+                strokeWidth = 2f
+            )
+        }
+    }
+}
+
 /**
  * Iconic KineMaster interactive bounding box around the selected Sticker / Text / Overlay / FX.
- * Supports 1-finger drag to move, 1-finger bottom-right corner handle to resize & rotate, and 1-tap delete.
+ * Outer transparent padding keeps both Delete and Resize+Rotate handles 100% INSIDE layout bounds
+ * so Android touch routing never clips or steals handle gestures.
  */
 @Composable
 private fun InteractiveLayerBox(
@@ -486,80 +519,93 @@ private fun InteractiveLayerBox(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val widthDp = with(density) { boxWidthPx.toDp() }
-    val heightDp = with(density) { boxHeightPx.toDp() }
-    val handleSizePx = with(density) { 26.dp.toPx() }
+    val padDp = 22.dp
+    val padPx = with(density) { padDp.toPx() }
+    val outerWidthDp = with(density) { (boxWidthPx + padPx * 2f).toDp() }
+    val outerHeightDp = with(density) { (boxHeightPx + padPx * 2f).toDp() }
+    val handleSizePx = with(density) { 28.dp.toPx() }
+
     val latestDrag by rememberUpdatedState(onDragDelta)
     val latestCorner by rememberUpdatedState(onCornerTransform)
     val latestEnd by rememberUpdatedState(onGestureEnd)
+    val latestDelete by rememberUpdatedState(onDelete)
+    val latestCanvasW by rememberUpdatedState(canvasWidthPx.coerceAtLeast(1f))
+    val latestCanvasH by rememberUpdatedState(canvasHeightPx.coerceAtLeast(1f))
+    val latestHalfW by rememberUpdatedState((boxWidthPx / 2f).coerceAtLeast(12f))
+    val latestHalfH by rememberUpdatedState((boxHeightPx / 2f).coerceAtLeast(12f))
 
-    val halfW = boxWidthPx / 2f
-    val halfH = boxHeightPx / 2f
+    val halfOuterW = boxWidthPx / 2f + padPx
+    val halfOuterH = boxHeightPx / 2f + padPx
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        x = (centerX - halfW).roundToInt(),
-                        y = (centerY - halfH).roundToInt()
+                        x = (centerX - halfOuterW).roundToInt(),
+                        y = (centerY - halfOuterH).roundToInt()
                     )
                 }
-                .size(width = widthDp, height = heightDp)
+                .size(width = outerWidthDp, height = outerHeightDp)
                 .graphicsLayer {
                     rotationZ = rotationDeg
                 }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragEnd = { latestEnd() },
-                        onDragCancel = { latestEnd() }
-                    ) { change, drag ->
-                        change.consume()
-                        latestDrag(drag.x / canvasWidthPx, drag.y / canvasHeightPx)
-                    }
-                }
-                .border(2.dp, accent, RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
         ) {
-            content()
+            // Inner bordered interactive box (1-finger drag to move anywhere smoothly)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padDp)
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { latestEnd() },
+                            onDragCancel = { latestEnd() }
+                        ) { change, drag ->
+                            change.consume()
+                            latestDrag(drag.x / latestCanvasW, drag.y / latestCanvasH)
+                        }
+                    }
+                    .border(2.dp, accent, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
 
-            // Top-left Delete Handle (✕)
+            // Top-left Delete Handle (✕) — 44.dp touch target strictly inside outer layout bounds
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = (-10).dp, y = (-10).dp)
-                    .size(26.dp)
-                    .shadow(4.dp, CircleShape)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(CinemaCrimson)
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .clickable(onClick = onDelete)
+                    .clickable(onClick = { latestDelete() })
                     .testTag("layer_handle_delete"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Delete layer", tint = Color.White, modifier = Modifier.size(14.dp))
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .shadow(4.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(CinemaCrimson)
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Delete layer", tint = Color.White, modifier = Modifier.size(14.dp))
+                }
             }
 
-            // Bottom-right Resize + Rotate Handle (KineMaster signature handle!)
+            // Bottom-right Resize + Rotate Handle (↗) — 44.dp touch target strictly inside outer layout bounds
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 10.dp, y = 10.dp)
-                    .size(28.dp)
-                    .shadow(4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(accent)
-                    .border(1.5.dp, Color.Black, CircleShape)
+                    .size(44.dp)
                     .pointerInput(Unit) {
                         var lastDist = 0f
                         var lastAngle = 0f
                         detectDragGestures(
                             onDragStart = {
-                                lastDist = hypot(halfW, halfH).coerceAtLeast(handleSizePx)
-                                lastAngle = Math.toDegrees(atan2(halfH.toDouble(), halfW.toDouble())).toFloat()
+                                lastDist = hypot(latestHalfW, latestHalfH).coerceAtLeast(handleSizePx)
+                                lastAngle = Math.toDegrees(atan2(latestHalfH.toDouble(), latestHalfW.toDouble())).toFloat()
                             },
                             onDragEnd = { latestEnd() },
                             onDragCancel = { latestEnd() }
@@ -581,7 +627,17 @@ private fun InteractiveLayerBox(
                     .testTag("layer_handle_resize_rotate"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.OpenInFull, contentDescription = "Resize and rotate", tint = Color.Black, modifier = Modifier.size(14.dp))
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .shadow(4.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .border(1.5.dp, Color.Black, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Resize and rotate", tint = Color.Black, modifier = Modifier.size(14.dp))
+                }
             }
         }
     }
