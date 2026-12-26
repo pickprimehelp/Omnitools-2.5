@@ -121,7 +121,7 @@ class FrameCompositor(
         sequentialReaders.clear()
         retrievers.values.forEach { runCatching { it.release() } }
         retrievers.clear()
-        imageCache.values.forEach { runCatching { if (!it.isRecycled) it.recycle() } }
+        // Do NOT recycle imageCache values here — they are owned and evicted by MediaInspector.imageCache (global LruCache).
         imageCache.clear()
         keyedImageOverlayCache.values.forEach { (_, bmp) -> runCatching { if (!bmp.isRecycled) bmp.recycle() } }
         keyedImageOverlayCache.clear()
@@ -325,9 +325,9 @@ class FrameCompositor(
         if (kind == MediaKind.IMAGE) {
             val key = "$uriString@$maxDim"
             imageCache[key]?.takeIf { !it.isRecycled }?.let { return it }
-            return MediaInspector.loadImageScaled(context, uriString, maxDim)?.also {
-                imageCache[key] = it
-            }
+            return MediaInspector.loadImageScaled(context, uriString, maxDim)
+                ?.takeIf { !it.isRecycled }
+                ?.also { imageCache[key] = it }
         }
         return if (isExport) {
             sequentialReaderFor(uriString, maxDim).getFrameAt(timeMs)

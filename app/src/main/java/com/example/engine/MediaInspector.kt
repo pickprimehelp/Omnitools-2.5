@@ -37,15 +37,17 @@ object MediaInspector {
         withContext(Dispatchers.IO) {
             val uri = Uri.parse(uriString)
             if (kind == MediaKind.IMAGE) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                openStream(context, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                return@withContext MediaInfo(
-                    durationMs = 5000L,
-                    width = bounds.outWidth.coerceAtLeast(1),
-                    height = bounds.outHeight.coerceAtLeast(1),
-                    rotationDeg = readExifRotation(context, uri),
-                    hasAudio = false
-                )
+                return@withContext runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    openStream(context, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    MediaInfo(
+                        durationMs = 5000L,
+                        width = bounds.outWidth.coerceAtLeast(1),
+                        height = bounds.outHeight.coerceAtLeast(1),
+                        rotationDeg = readExifRotation(context, uri),
+                        hasAudio = false
+                    )
+                }.getOrDefault(MediaInfo(5000L, 1080, 1080, 0, false))
             }
 
             val retriever = MediaMetadataRetriever()
@@ -120,13 +122,26 @@ object MediaInspector {
             }
             val decoded = openStream(context, uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return null
+            val softwareBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                decoded.config == Bitmap.Config.HARDWARE
+            ) {
+                val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+                decoded.recycle()
+                copy ?: return null
+            } else if (decoded.config != Bitmap.Config.ARGB_8888) {
+                val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+                decoded.recycle()
+                copy ?: return null
+            } else {
+                decoded
+            }
             val rot = readExifRotation(context, uri)
             val rotated = if (rot != 0) {
                 val m = Matrix().apply { postRotate(rot.toFloat()) }
-                val r = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
-                if (r !== decoded) decoded.recycle()
+                val r = Bitmap.createBitmap(softwareBmp, 0, 0, softwareBmp.width, softwareBmp.height, m, true)
+                if (r !== softwareBmp) softwareBmp.recycle()
                 r
-            } else decoded
+            } else softwareBmp
 
             val scale = min(1f, maxDim.toFloat() / max(rotated.width, rotated.height).toFloat())
             val finalBmp = if (scale < 0.99f) {
@@ -198,7 +213,10 @@ object MediaInspector {
         val count = frameCount.coerceIn(1, 10)
         if (kind == MediaKind.IMAGE) {
             val bmp = loadImageScaled(context, uriString, 128) ?: return@withContext emptyList()
-            return@withContext listOf(bmp)
+            val owned = runCatching {
+                if (!bmp.isRecycled) bmp.copy(Bitmap.Config.ARGB_8888, false) else null
+            }.getOrNull() ?: return@withContext emptyList()
+            return@withContext listOf(owned)
         }
         val retriever = openRetriever(context, uriString) ?: return@withContext emptyList()
         try {

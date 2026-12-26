@@ -443,12 +443,14 @@ private fun MainClipBlock(
                 val count = ((width / 46.dp).toInt().coerceAtLeast(1)).coerceAtMost(14)
                 for (i in 0 until count) {
                     val bmp = frames[i % frames.size]
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = clip.label,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+                    if (!bmp.isRecycled) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = clip.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
                 }
             }
         }

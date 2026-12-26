@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.AdManager
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.ExportScreen
+import com.example.ui.screens.SeoToolsScreen
 import com.example.ui.screens.StudioHomeScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.StudioDestination
@@ -56,7 +57,8 @@ class MainActivity : ComponentActivity() {
                         onOpenProject = viewModel::openProject,
                         onRenameProject = viewModel::renameProjectById,
                         onDuplicateProject = viewModel::duplicateProject,
-                        onDeleteProject = viewModel::deleteProject
+                        onDeleteProject = viewModel::deleteProject,
+                        onOpenSeoTools = viewModel::openSeoTools
                     )
                     StudioDestination.EDITOR -> EditorScreen(
                         state = state,
@@ -65,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     StudioDestination.EXPORT -> ExportScreen(
                         state = state,
                         viewModel = viewModel
+                    )
+                    StudioDestination.SEO_TOOLS -> SeoToolsScreen(
+                        onBack = viewModel::goHome
                     )
                 }
             }

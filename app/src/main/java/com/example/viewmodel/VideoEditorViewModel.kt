@@ -54,7 +54,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
-enum class StudioDestination { HOME, EDITOR, EXPORT }
+enum class StudioDestination { HOME, EDITOR, EXPORT, SEO_TOOLS }
 
 data class StudioUiState(
     val destination: StudioDestination = StudioDestination.HOME,
@@ -294,6 +294,14 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         requestPreviewFrame()
     }
 
+    fun openSeoTools() {
+        stopPlayback()
+        stopMusicPreview()
+        _uiState.update {
+            it.copy(destination = StudioDestination.SEO_TOOLS, activePanel = EditorPanel.NONE)
+        }
+    }
+
     // ---------- Undo / Redo & State Mutator ----------
 
     private fun updateProject(recordUndo: Boolean = true, transform: (VideoProject) -> VideoProject) {
@@ -422,95 +430,117 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isImportingMedia = true) }
-            val newClips = mutableListOf<VideoClip>()
-            for (uri in uris) {
-                val mime = appContext.contentResolver.getType(uri).orEmpty()
-                val isVideo = mime.startsWith("video/")
-                val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
-                val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "jpg")
-                val info = MediaInspector.inspect(appContext, localUri, kind)
-                newClips += VideoClip(
-                    uriString = localUri,
-                    kind = kind,
-                    label = name,
-                    originalDurationMs = info.durationMs,
-                    trimStartMs = 0L,
-                    trimEndMs = info.durationMs
-                )
-                AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = false)
-            }
-            if (newClips.isNotEmpty()) {
-                updateProject { p -> p.copy(mainClips = p.mainClips + newClips) }
-                _uiState.update {
-                    it.copy(selectedItem = SelectedTrackItem.MainClip(newClips.first().id))
+            try {
+                val newClips = mutableListOf<VideoClip>()
+                for (uri in uris) {
+                    runCatching {
+                        val mime = runCatching { appContext.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
+                        val isVideo = mime.startsWith("video/")
+                        val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
+                        val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "jpg")
+                        val info = MediaInspector.inspect(appContext, localUri, kind)
+                        VideoClip(
+                            uriString = localUri,
+                            kind = kind,
+                            label = name,
+                            originalDurationMs = info.durationMs,
+                            trimStartMs = 0L,
+                            trimEndMs = info.durationMs
+                        ) to kind
+                    }.onSuccess { (clip, kind) ->
+                        newClips += clip
+                        AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = false)
+                    }
                 }
-                newClips.forEach { loadFilmstrip(it) }
-                saveActiveProjectThumbnail()
+                if (newClips.isNotEmpty()) {
+                    updateProject { p -> p.copy(mainClips = p.mainClips + newClips) }
+                    _uiState.update {
+                        it.copy(selectedItem = SelectedTrackItem.MainClip(newClips.first().id))
+                    }
+                    newClips.forEach { loadFilmstrip(it) }
+                    saveActiveProjectThumbnail()
+                } else {
+                    showToastStatus("Could not import selected media")
+                }
+            } finally {
+                _uiState.update { it.copy(isImportingMedia = false) }
             }
-            _uiState.update { it.copy(isImportingMedia = false) }
         }
     }
 
     fun addOverlayMedia(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isImportingMedia = true) }
-            val mime = appContext.contentResolver.getType(uri).orEmpty()
-            val isVideo = mime.startsWith("video/")
-            val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
-            val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "png")
-            val info = MediaInspector.inspect(appContext, localUri, kind)
-            val startAt = _uiState.value.currentTimeMs
-            val projectDur = _uiState.value.activeProject?.mainDurationMs?.coerceAtLeast(5000L) ?: 5000L
-            val dur = info.durationMs.coerceAtMost(projectDur.coerceAtLeast(info.durationMs))
-            val overlay = OverlayLayer(
-                uriString = localUri,
-                kind = kind,
-                label = name,
-                startMs = startAt,
-                endMs = startAt + dur.coerceAtLeast(1500L),
-                sourceTrimStartMs = 0L,
-                sourceDurationMs = info.durationMs,
-                chromaKey = ChromaKeySettings(enabled = false)
-            )
-            updateProject { p -> p.copy(overlays = p.overlays + overlay) }
-            _uiState.update {
-                it.copy(
-                    isImportingMedia = false,
-                    selectedItem = SelectedTrackItem.Overlay(overlay.id),
-                    activePanel = EditorPanel.CHROMA_KEY
+            try {
+                val mime = runCatching { appContext.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
+                val isVideo = mime.startsWith("video/")
+                val kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE
+                val (localUri, name) = repository.importMediaToAppStorage(uri, if (isVideo) "mp4" else "jpg")
+                val info = MediaInspector.inspect(appContext, localUri, kind)
+                val startAt = _uiState.value.currentTimeMs
+                val projectDur = _uiState.value.activeProject?.mainDurationMs?.coerceAtLeast(5000L) ?: 5000L
+                val dur = info.durationMs.coerceAtMost(projectDur.coerceAtLeast(info.durationMs))
+                val overlay = OverlayLayer(
+                    uriString = localUri,
+                    kind = kind,
+                    label = name,
+                    startMs = startAt,
+                    endMs = startAt + dur.coerceAtLeast(1500L),
+                    sourceTrimStartMs = 0L,
+                    sourceDurationMs = info.durationMs,
+                    chromaKey = ChromaKeySettings(enabled = false)
                 )
+                updateProject { p -> p.copy(overlays = p.overlays + overlay) }
+                _uiState.update {
+                    it.copy(
+                        selectedItem = SelectedTrackItem.Overlay(overlay.id),
+                        activePanel = if (kind == MediaKind.VIDEO) EditorPanel.CHROMA_KEY else EditorPanel.OVERLAY_PROPS
+                    )
+                }
+                AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = true)
+                showToastStatus(
+                    if (kind == MediaKind.VIDEO) "Overlay added — enable Chroma Key below!"
+                    else "Photo layer added — drag or resize on screen!"
+                )
+            } catch (_: Throwable) {
+                showToastStatus("Could not add media layer")
+            } finally {
+                _uiState.update { it.copy(isImportingMedia = false) }
             }
-            AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = true)
-            showToastStatus("Overlay added — enable Chroma Key below!")
         }
     }
 
     fun addAudioTrack(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isImportingMedia = true) }
-            val (localUri, name) = repository.importMediaToAppStorage(uri, "mp3")
-            val dur = MediaInspector.inspectAudioDurationMs(appContext, localUri)
-            val startAt = _uiState.value.currentTimeMs
-            val maxDur = _uiState.value.activeProject?.mainDurationMs?.takeIf { it > 1000L } ?: dur
-            val track = AudioTrack(
-                uriString = localUri,
-                label = name,
-                isVoiceover = false,
-                startMs = startAt,
-                endMs = startAt + dur.coerceAtMost(maxDur.coerceAtLeast(5000L)),
-                sourceStartMs = 0L,
-                sourceDurationMs = dur,
-                volume = 0.7f
-            )
-            updateProject { p -> p.copy(audioTracks = p.audioTracks + track) }
-            _uiState.update {
-                it.copy(
-                    isImportingMedia = false,
-                    selectedItem = SelectedTrackItem.Audio(track.id),
-                    activePanel = EditorPanel.VOLUME
+            try {
+                val (localUri, name) = repository.importMediaToAppStorage(uri, "mp3")
+                val dur = MediaInspector.inspectAudioDurationMs(appContext, localUri)
+                val startAt = _uiState.value.currentTimeMs
+                val maxDur = _uiState.value.activeProject?.mainDurationMs?.takeIf { it > 1000L } ?: dur
+                val track = AudioTrack(
+                    uriString = localUri,
+                    label = name,
+                    isVoiceover = false,
+                    startMs = startAt,
+                    endMs = startAt + dur.coerceAtMost(maxDur.coerceAtLeast(5000L)),
+                    sourceStartMs = 0L,
+                    sourceDurationMs = dur,
+                    volume = 0.7f
                 )
+                updateProject { p -> p.copy(audioTracks = p.audioTracks + track) }
+                _uiState.update {
+                    it.copy(
+                        selectedItem = SelectedTrackItem.Audio(track.id),
+                        activePanel = EditorPanel.VOLUME
+                    )
+                }
+                showToastStatus("Audio track added")
+            } catch (_: Throwable) {
+                showToastStatus("Could not import audio track")
+            } finally {
+                _uiState.update { it.copy(isImportingMedia = false) }
             }
-            showToastStatus("Audio track added")
         }
     }
 
@@ -756,15 +786,20 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
     fun setMainClipChromaBgImage(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isImportingMedia = true) }
-            val (localUri, _) = repository.importMediaToAppStorage(uri, "jpg")
-            updateSelectedMainClip(recordUndo = true) { clip ->
-                clip.copy(
-                    chromaKey = clip.chromaKey.copy(enabled = true),
-                    chromaBgImageUri = localUri
-                )
+            try {
+                val (localUri, _) = repository.importMediaToAppStorage(uri, "jpg")
+                updateSelectedMainClip(recordUndo = true) { clip ->
+                    clip.copy(
+                        chromaKey = clip.chromaKey.copy(enabled = true),
+                        chromaBgImageUri = localUri
+                    )
+                }
+                showToastStatus("Background photo applied behind green screen!")
+            } catch (_: Throwable) {
+                showToastStatus("Could not apply background photo")
+            } finally {
+                _uiState.update { it.copy(isImportingMedia = false) }
             }
-            _uiState.update { it.copy(isImportingMedia = false) }
-            showToastStatus("Background photo applied behind green screen!")
         }
     }
 

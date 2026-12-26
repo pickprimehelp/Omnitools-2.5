@@ -38,23 +38,35 @@ object ChromaKeyProcessor {
         if (w <= 0 || h <= 0) return src
         val count = w * h
 
-        if (useReusableBuffer) {
-            synchronized(bufferLock) {
-                if (src.isRecycled) return src
-                val pixels = reusablePixels?.takeIf { it.size == count }
-                    ?: IntArray(count).also { reusablePixels = it }
-                processPixels(src, pixels, w, h, count, settings)
-                val out = reusableOut?.takeIf { !it.isRecycled && it.width == w && it.height == h }
-                    ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { reusableOut = it }
+        val safeSrc = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            src.config == Bitmap.Config.HARDWARE
+        ) {
+            runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return src
+        } else src
+
+        return try {
+            if (useReusableBuffer) {
+                synchronized(bufferLock) {
+                    if (safeSrc.isRecycled) return src
+                    val pixels = reusablePixels?.takeIf { it.size == count }
+                        ?: IntArray(count).also { reusablePixels = it }
+                    processPixels(safeSrc, pixels, w, h, count, settings)
+                    val out = reusableOut?.takeIf { !it.isRecycled && it.width == w && it.height == h }
+                        ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { reusableOut = it }
+                    out.setPixels(pixels, 0, w, 0, 0, w, h)
+                    out
+                }
+            } else {
+                val pixels = IntArray(count)
+                processPixels(safeSrc, pixels, w, h, count, settings)
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 out.setPixels(pixels, 0, w, 0, 0, w, h)
-                return out
+                out
             }
-        } else {
-            val pixels = IntArray(count)
-            processPixels(src, pixels, w, h, count, settings)
-            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            out.setPixels(pixels, 0, w, 0, 0, w, h)
-            return out
+        } catch (_: Throwable) {
+            src
+        } finally {
+            if (safeSrc !== src && !safeSrc.isRecycled) safeSrc.recycle()
         }
     }
 

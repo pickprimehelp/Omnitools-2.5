@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
@@ -107,6 +108,7 @@ import java.io.File
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     CREATE("Create", Icons.Rounded.AddCircle),
+    SEO_TOOLS("SEO Tools", Icons.Rounded.TrendingUp),
     PROJECTS("Projects", Icons.Rounded.Folder)
 }
 
@@ -166,7 +168,8 @@ fun StudioHomeScreen(
     onOpenProject: (VideoProject) -> Unit,
     onRenameProject: (String, String) -> Unit,
     onDuplicateProject: (VideoProject) -> Unit,
-    onDeleteProject: (String) -> Unit
+    onDeleteProject: (String) -> Unit,
+    onOpenSeoTools: () -> Unit = {}
 ) {
     var activeTab by remember { mutableStateOf(HomeTab.CREATE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -196,7 +199,13 @@ fun StudioHomeScreen(
                         val selected = activeTab == tab
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { activeTab = tab },
+                            onClick = {
+                                if (tab == HomeTab.SEO_TOOLS) {
+                                    onOpenSeoTools()
+                                } else {
+                                    activeTab = tab
+                                }
+                            },
                             icon = {
                                 Icon(
                                     imageVector = tab.icon,
@@ -287,6 +296,78 @@ fun StudioHomeScreen(
                             onClick = { onCreateProject("Reels ${projects.size + 1}", AspectRatioMode.PORTRAIT_9_16) },
                             modifier = Modifier.testTag("quick_create_9_16")
                         )
+                    }
+
+                    // Dedicated SEO Tools Launcher Button (YouTube • Instagram • Facebook)
+                    item(span = { GridItemSpan(2) }) {
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF991B1B),
+                                            Color(0xFF701A75),
+                                            Color(0xFF1E3A8A)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                                .clickable(onClick = onOpenSeoTools)
+                                .testTag("home_seo_tools_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.TrendingUp,
+                                            contentDescription = "SEO Tools",
+                                            tint = KineYellow,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "SEO Tools Studio",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "YouTube • Instagram • Facebook Titles, Tags & Hashtags",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Open SEO Tools",
+                                    tint = KineYellow,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
 
                     // Quick-Start Templates Strip
