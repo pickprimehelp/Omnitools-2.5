@@ -244,7 +244,7 @@ class FrameCompositor(
         // 2. Overlay Layers (with real YCbCr Chroma Key + Blending + Keyframes + static image caching!)
         val overlayMaxDim = if (isExport) max(width, height).coerceAtMost(960) else 480
         project.overlays.forEach { layer ->
-            if (timeMs in layer.startMs..layer.endMs) {
+            if (layer.endMs >= layer.startMs && timeMs in layer.startMs..layer.endMs) {
                 runCatching {
                     val localMs = (timeMs - layer.startMs).coerceAtLeast(0L)
                     val effectiveKey = if (isExport) layer.chromaKey.copy(showMask = false) else layer.chromaKey
@@ -497,22 +497,27 @@ class FrameCompositor(
         layer: OverlayLayer,
         localMs: Long = 0L
     ) {
+        if (bmp.isRecycled) return
         val kf = interpolateKeyframes(layer.keyframes, localMs, layer.x, layer.y, layer.scale, layer.rotationDeg)
+        val kx = kf[0].takeIf { it.isFinite() } ?: 0.5f
+        val ky = kf[1].takeIf { it.isFinite() } ?: 0.5f
+        val kScale = kf[2].takeIf { it.isFinite() }?.coerceIn(0.15f, 2.0f) ?: 0.55f
+        val kRot = kf[3].takeIf { it.isFinite() } ?: 0f
         val bw = bmp.width.toFloat().coerceAtLeast(1f)
         val bh = bmp.height.toFloat().coerceAtLeast(1f)
-        val targetW = cw * kf[2].coerceIn(0.15f, 2.0f)
-        val s = targetW / bw
+        val targetW = cw * kScale
+        val s = (targetW / bw).takeIf { it.isFinite() && it > 0f } ?: return
 
         drawMatrix.reset()
         drawMatrix.postTranslate(-bw / 2f, -bh / 2f)
         drawMatrix.postScale(if (layer.flipH) -s else s, s)
-        drawMatrix.postRotate(kf[3])
-        drawMatrix.postTranslate(cw * kf[0], ch * kf[1])
+        drawMatrix.postRotate(kRot)
+        drawMatrix.postTranslate(cw * kx, ch * ky)
 
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
-        paint.alpha = (layer.opacity.coerceIn(0f, 1f) * 255).toInt()
+        paint.alpha = ((layer.opacity.takeIf { it.isFinite() } ?: 1f).coerceIn(0f, 1f) * 255).toInt()
         paint.xfermode = when (layer.blendMode) {
             OverlayBlendMode.NORMAL -> null
             OverlayBlendMode.SCREEN -> PorterDuffXfermode(PorterDuff.Mode.SCREEN)

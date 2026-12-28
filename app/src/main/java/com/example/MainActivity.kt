@@ -16,6 +16,7 @@ import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.ExportScreen
 import com.example.ui.screens.SeoToolsScreen
 import com.example.ui.screens.StudioHomeScreen
+import com.example.ui.screens.UtilityToolsScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.StudioDestination
 import com.example.viewmodel.VideoEditorViewModel
@@ -58,7 +59,8 @@ class MainActivity : ComponentActivity() {
                         onRenameProject = viewModel::renameProjectById,
                         onDuplicateProject = viewModel::duplicateProject,
                         onDeleteProject = viewModel::deleteProject,
-                        onOpenSeoTools = viewModel::openSeoTools
+                        onOpenSeoTools = viewModel::openSeoTools,
+                        onOpenAllTools = viewModel::openAllTools
                     )
                     StudioDestination.EDITOR -> EditorScreen(
                         state = state,
@@ -69,6 +71,9 @@ class MainActivity : ComponentActivity() {
                         viewModel = viewModel
                     )
                     StudioDestination.SEO_TOOLS -> SeoToolsScreen(
+                        onBack = viewModel::goHome
+                    )
+                    StudioDestination.ALL_TOOLS -> UtilityToolsScreen(
                         onBack = viewModel::goHome
                     )
                 }

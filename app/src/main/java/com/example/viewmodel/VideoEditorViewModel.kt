@@ -54,7 +54,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
-enum class StudioDestination { HOME, EDITOR, EXPORT, SEO_TOOLS }
+enum class StudioDestination { HOME, EDITOR, EXPORT, SEO_TOOLS, ALL_TOOLS }
 
 data class StudioUiState(
     val destination: StudioDestination = StudioDestination.HOME,
@@ -302,6 +302,14 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun openAllTools() {
+        stopPlayback()
+        stopMusicPreview()
+        _uiState.update {
+            it.copy(destination = StudioDestination.ALL_TOOLS, activePanel = EditorPanel.NONE)
+        }
+    }
+
     // ---------- Undo / Redo & State Mutator ----------
 
     private fun updateProject(recordUndo: Boolean = true, transform: (VideoProject) -> VideoProject) {
@@ -480,14 +488,16 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                 val startAt = _uiState.value.currentTimeMs
                 val projectDur = _uiState.value.activeProject?.mainDurationMs?.coerceAtLeast(5000L) ?: 5000L
                 val dur = info.durationMs.coerceAtMost(projectDur.coerceAtLeast(info.durationMs))
+                val safeStart = startAt.coerceAtLeast(0L)
+                val safeEnd = (safeStart + dur.coerceAtLeast(1500L)).coerceAtLeast(safeStart + 500L)
                 val overlay = OverlayLayer(
                     uriString = localUri,
                     kind = kind,
                     label = name,
-                    startMs = startAt,
-                    endMs = startAt + dur.coerceAtLeast(1500L),
+                    startMs = safeStart,
+                    endMs = safeEnd,
                     sourceTrimStartMs = 0L,
-                    sourceDurationMs = info.durationMs,
+                    sourceDurationMs = info.durationMs.coerceAtLeast(500L),
                     chromaKey = ChromaKeySettings(enabled = false)
                 )
                 updateProject { p -> p.copy(overlays = p.overlays + overlay) }
@@ -497,6 +507,7 @@ class VideoEditorViewModel(application: Application) : AndroidViewModel(applicat
                         activePanel = if (kind == MediaKind.VIDEO) EditorPanel.CHROMA_KEY else EditorPanel.OVERLAY_PROPS
                     )
                 }
+                requestPreviewFrame()
                 AnalyticsLogger.logMediaAdded(appContext, kind.name, isOverlay = true)
                 showToastStatus(
                     if (kind == MediaKind.VIDEO) "Overlay added — enable Chroma Key below!"

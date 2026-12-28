@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
@@ -113,7 +114,8 @@ import java.io.File
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     CREATE("Create", Icons.Rounded.AddCircle),
-    SEO_TOOLS("SEO Tools", Icons.Rounded.TrendingUp),
+    ALL_TOOLS("Tools", Icons.Rounded.GridView),
+    SEO_TOOLS("SEO", Icons.Rounded.TrendingUp),
     PROJECTS("Projects", Icons.Rounded.Folder)
 }
 
@@ -174,7 +176,8 @@ fun StudioHomeScreen(
     onRenameProject: (String, String) -> Unit,
     onDuplicateProject: (VideoProject) -> Unit,
     onDeleteProject: (String) -> Unit,
-    onOpenSeoTools: () -> Unit = {}
+    onOpenSeoTools: () -> Unit = {},
+    onOpenAllTools: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(HomeTab.CREATE) }
@@ -207,10 +210,10 @@ fun StudioHomeScreen(
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                if (tab == HomeTab.SEO_TOOLS) {
-                                    onOpenSeoTools()
-                                } else {
-                                    activeTab = tab
+                                when (tab) {
+                                    HomeTab.SEO_TOOLS -> onOpenSeoTools()
+                                    HomeTab.ALL_TOOLS -> onOpenAllTools()
+                                    else -> activeTab = tab
                                 }
                             },
                             icon = {
@@ -373,6 +376,78 @@ fun StudioHomeScreen(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                     contentDescription = "Open SEO Tools",
                                     tint = KineYellow,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Restored All Tools Hub Launcher Button (12 Everyday OmniTools Utilities)
+                    item(span = { GridItemSpan(2) }) {
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF0F766E),
+                                            Color(0xFF0F4C5C),
+                                            Color(0xFF1E293B)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, ChromaTeal.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable(onClick = onOpenAllTools)
+                                .testTag("home_all_tools_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GridView,
+                                            contentDescription = "All Tools",
+                                            tint = ChromaTeal,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "All Tools Hub (129 Offline Tools)",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "Wedding Card • Invoice • Resume • PDF • Converter & More",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Open All Tools",
+                                    tint = ChromaTeal,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

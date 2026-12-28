@@ -127,8 +127,10 @@ fun StudioPreviewCanvas(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        val ratio = project.aspectRatio.ratio
-        val frameMod = if (maxWidth / maxHeight > ratio) {
+        val ratio = project.aspectRatio.ratio.takeIf { it.isFinite() && it > 0.01f } ?: (9f / 16f)
+        val safeW = maxWidth.value.coerceAtLeast(1f)
+        val safeH = maxHeight.value.coerceAtLeast(1f)
+        val frameMod = if (safeW / safeH > ratio) {
             Modifier
                 .fillMaxHeight()
                 .aspectRatio(ratio)
@@ -189,11 +191,13 @@ fun StudioPreviewCanvas(
                         detectTransformGestures { _, pan, zoom, rotation ->
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             val h = size.height.toFloat().coerceAtLeast(1f)
-                            if (pan.x != 0f || pan.y != 0f) {
+                            if (pan.x.isFinite() && pan.y.isFinite() && (pan.x != 0f || pan.y != 0f)) {
                                 latestDrag(pan.x / w, pan.y / h)
                             }
-                            if (abs(zoom - 1f) > 0.002f || abs(rotation) > 0.1f) {
-                                latestTransform(zoom, rotation)
+                            if (zoom.isFinite() && rotation.isFinite() &&
+                                (abs(zoom - 1f) > 0.002f || abs(rotation) > 0.1f)
+                            ) {
+                                latestTransform(zoom.coerceIn(0.5f, 2.0f), rotation.coerceIn(-90f, 90f))
                             }
                         }
                     }
@@ -244,15 +248,17 @@ fun StudioPreviewCanvas(
             // Works smoothly for Sticker (with live emoji!), Text, Overlay & FX Effect
             // Shows golden center-snap guidelines when aligned near horizontal/vertical center
             // =========================================================================
-            if (!isDrawingMode && !isPlaying && project.mainClips.isNotEmpty()) {
+            if (!isDrawingMode && !isPlaying && project.mainClips.isNotEmpty() && canvasWidthPx >= 24f && canvasHeightPx >= 24f) {
                 when (selectedItem) {
                     is SelectedTrackItem.Sticker -> {
                         val sticker = project.stickers.find { it.id == selectedItem.id }
-                        if (sticker != null && currentTimeMs in sticker.startMs..sticker.endMs) {
+                        if (sticker != null && sticker.endMs >= sticker.startMs && currentTimeMs in sticker.startMs..sticker.endMs) {
                             CenterSnapGuidelines(sticker.x, sticker.y)
-                            val sizePx = (minDimPx * 0.16f * sticker.scale.coerceIn(0.25f, 3.5f))
-                                .coerceIn(48f, minDimPx * 0.9f)
-                            val fontSp = with(density) { (minDimPx * 0.135f * sticker.scale.coerceIn(0.25f, 3.5f)).toSp() }
+                            val maxSizePx = (minDimPx * 0.9f).coerceAtLeast(16f)
+                            val minSizePx = 48f.coerceAtMost(maxSizePx)
+                            val stickerScale = sticker.scale.takeIf { it.isFinite() }?.coerceIn(0.25f, 3.5f) ?: 1f
+                            val sizePx = (minDimPx * 0.16f * stickerScale).coerceIn(minSizePx, maxSizePx)
+                            val fontSp = with(density) { (minDimPx * 0.135f * stickerScale).coerceAtLeast(10f).toSp() }
                             InteractiveLayerBox(
                                 centerX = sticker.x * canvasWidthPx,
                                 centerY = sticker.y * canvasHeightPx,
@@ -271,7 +277,7 @@ fun StudioPreviewCanvas(
                                     text = sticker.emoji,
                                     fontSize = fontSp,
                                     modifier = Modifier
-                                        .alpha(sticker.opacity.coerceIn(0.1f, 1f))
+                                        .alpha(sticker.opacity.takeIf { it.isFinite() }?.coerceIn(0.1f, 1f) ?: 1f)
                                         .graphicsLayer {
                                             scaleX = if (sticker.flipH) -1f else 1f
                                         }
@@ -281,10 +287,11 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Text -> {
                         val textLayer = project.textLayers.find { it.id == selectedItem.id }
-                        if (textLayer != null && currentTimeMs in textLayer.startMs..textLayer.endMs) {
+                        if (textLayer != null && textLayer.endMs >= textLayer.startMs && currentTimeMs in textLayer.startMs..textLayer.endMs) {
                             CenterSnapGuidelines(textLayer.x, textLayer.y)
-                            val estW = (canvasWidthPx * (0.42f * textLayer.scale).coerceIn(0.22f, 0.92f))
-                            val estH = (minDimPx * (0.14f * textLayer.scale).coerceIn(0.10f, 0.45f))
+                            val textScale = textLayer.scale.takeIf { it.isFinite() } ?: 1f
+                            val estW = (canvasWidthPx * (0.42f * textScale).coerceIn(0.22f, 0.92f)).coerceAtLeast(24f)
+                            val estH = (minDimPx * (0.14f * textScale).coerceIn(0.10f, 0.45f)).coerceAtLeast(20f)
                             InteractiveLayerBox(
                                 centerX = textLayer.x * canvasWidthPx,
                                 centerY = textLayer.y * canvasHeightPx,
@@ -303,10 +310,13 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Overlay -> {
                         val ov = project.overlays.find { it.id == selectedItem.id }
-                        if (ov != null && currentTimeMs in ov.startMs..ov.endMs) {
+                        if (ov != null && ov.endMs >= ov.startMs && currentTimeMs in ov.startMs..ov.endMs) {
                             CenterSnapGuidelines(ov.x, ov.y)
-                            val estW = (canvasWidthPx * ov.scale.coerceIn(0.18f, 0.98f))
-                            val estH = (estW * 0.72f).coerceIn(with(density) { 48.dp.toPx() }, canvasHeightPx * 0.95f)
+                            val ovScale = ov.scale.takeIf { it.isFinite() }?.coerceIn(0.18f, 0.98f) ?: 0.55f
+                            val estW = (canvasWidthPx * ovScale).coerceAtLeast(24f)
+                            val maxH = (canvasHeightPx * 0.95f).coerceAtLeast(20f)
+                            val minH = with(density) { 48.dp.toPx() }.coerceAtMost(maxH)
+                            val estH = (estW * 0.72f).coerceIn(minH, maxH)
                             InteractiveLayerBox(
                                 centerX = ov.x * canvasWidthPx,
                                 centerY = ov.y * canvasHeightPx,
@@ -325,13 +335,15 @@ fun StudioPreviewCanvas(
                     }
                     is SelectedTrackItem.Effect -> {
                         val fx = project.effects.find { it.id == selectedItem.id }
-                        if (fx != null && currentTimeMs in fx.startMs..fx.endMs) {
+                        if (fx != null && fx.endMs >= fx.startMs && currentTimeMs in fx.startMs..fx.endMs) {
                             CenterSnapGuidelines(fx.x, fx.y)
+                            val wf = fx.widthFrac.takeIf { it.isFinite() }?.coerceIn(0.18f, 1f) ?: 0.4f
+                            val hf = fx.heightFrac.takeIf { it.isFinite() }?.coerceIn(0.18f, 1f) ?: 0.4f
                             InteractiveLayerBox(
                                 centerX = fx.x * canvasWidthPx,
                                 centerY = fx.y * canvasHeightPx,
-                                boxWidthPx = canvasWidthPx * fx.widthFrac.coerceIn(0.18f, 1f),
-                                boxHeightPx = canvasHeightPx * fx.heightFrac.coerceIn(0.18f, 1f),
+                                boxWidthPx = (canvasWidthPx * wf).coerceAtLeast(24f),
+                                boxHeightPx = (canvasHeightPx * hf).coerceAtLeast(24f),
                                 rotationDeg = 0f,
                                 canvasWidthPx = canvasWidthPx,
                                 canvasHeightPx = canvasHeightPx,
@@ -519,36 +531,42 @@ private fun InteractiveLayerBox(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
+    val safeBoxW = boxWidthPx.takeIf { it.isFinite() && it > 0f } ?: 48f
+    val safeBoxH = boxHeightPx.takeIf { it.isFinite() && it > 0f } ?: 48f
+    val safeCenterX = centerX.takeIf { it.isFinite() } ?: (canvasWidthPx / 2f)
+    val safeCenterY = centerY.takeIf { it.isFinite() } ?: (canvasHeightPx / 2f)
+    val safeRot = rotationDeg.takeIf { it.isFinite() } ?: 0f
+
     val padDp = 22.dp
     val padPx = with(density) { padDp.toPx() }
-    val outerWidthDp = with(density) { (boxWidthPx + padPx * 2f).toDp() }
-    val outerHeightDp = with(density) { (boxHeightPx + padPx * 2f).toDp() }
+    val outerWidthDp = with(density) { (safeBoxW + padPx * 2f).toDp() }
+    val outerHeightDp = with(density) { (safeBoxH + padPx * 2f).toDp() }
     val handleSizePx = with(density) { 28.dp.toPx() }
 
     val latestDrag by rememberUpdatedState(onDragDelta)
     val latestCorner by rememberUpdatedState(onCornerTransform)
     val latestEnd by rememberUpdatedState(onGestureEnd)
     val latestDelete by rememberUpdatedState(onDelete)
-    val latestCanvasW by rememberUpdatedState(canvasWidthPx.coerceAtLeast(1f))
-    val latestCanvasH by rememberUpdatedState(canvasHeightPx.coerceAtLeast(1f))
-    val latestHalfW by rememberUpdatedState((boxWidthPx / 2f).coerceAtLeast(12f))
-    val latestHalfH by rememberUpdatedState((boxHeightPx / 2f).coerceAtLeast(12f))
+    val latestCanvasW by rememberUpdatedState(canvasWidthPx.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f)
+    val latestCanvasH by rememberUpdatedState(canvasHeightPx.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f)
+    val latestHalfW by rememberUpdatedState((safeBoxW / 2f).coerceAtLeast(12f))
+    val latestHalfH by rememberUpdatedState((safeBoxH / 2f).coerceAtLeast(12f))
 
-    val halfOuterW = boxWidthPx / 2f + padPx
-    val halfOuterH = boxHeightPx / 2f + padPx
+    val halfOuterW = safeBoxW / 2f + padPx
+    val halfOuterH = safeBoxH / 2f + padPx
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        x = (centerX - halfOuterW).roundToInt(),
-                        y = (centerY - halfOuterH).roundToInt()
+                        x = (safeCenterX - halfOuterW).takeIf { it.isFinite() }?.roundToInt() ?: 0,
+                        y = (safeCenterY - halfOuterH).takeIf { it.isFinite() }?.roundToInt() ?: 0
                     )
                 }
                 .size(width = outerWidthDp, height = outerHeightDp)
                 .graphicsLayer {
-                    rotationZ = rotationDeg
+                    rotationZ = safeRot
                 }
         ) {
             // Inner bordered interactive box (1-finger drag to move anywhere smoothly)
@@ -604,24 +622,32 @@ private fun InteractiveLayerBox(
                         var lastAngle = 0f
                         detectDragGestures(
                             onDragStart = {
-                                lastDist = hypot(latestHalfW, latestHalfH).coerceAtLeast(handleSizePx)
-                                lastAngle = Math.toDegrees(atan2(latestHalfH.toDouble(), latestHalfW.toDouble())).toFloat()
+                                val hDist = hypot(latestHalfW, latestHalfH)
+                                lastDist = if (hDist.isFinite()) hDist.coerceAtLeast(handleSizePx) else handleSizePx
+                                val a = Math.toDegrees(atan2(latestHalfH.toDouble(), latestHalfW.toDouble())).toFloat()
+                                lastAngle = if (a.isFinite()) a else 0f
                             },
                             onDragEnd = { latestEnd() },
                             onDragCancel = { latestEnd() }
                         ) { change, drag ->
                             change.consume()
+                            if (!drag.x.isFinite() || !drag.y.isFinite()) return@detectDragGestures
                             val curX = (lastDist * kotlin.math.cos(Math.toRadians(lastAngle.toDouble()))).toFloat() + drag.x
                             val curY = (lastDist * kotlin.math.sin(Math.toRadians(lastAngle.toDouble()))).toFloat() + drag.y
-                            val newDist = hypot(curX, curY).coerceAtLeast(24f)
+                            val rawDist = hypot(curX, curY)
+                            if (!rawDist.isFinite()) return@detectDragGestures
+                            val newDist = rawDist.coerceAtLeast(24f)
                             val newAngle = Math.toDegrees(atan2(curY.toDouble(), curX.toDouble())).toFloat()
+                            if (!newAngle.isFinite()) return@detectDragGestures
                             val zoomMul = (newDist / lastDist.coerceAtLeast(24f)).coerceIn(0.85f, 1.18f)
                             var rotDelta = newAngle - lastAngle
                             if (rotDelta > 180f) rotDelta -= 360f
                             if (rotDelta < -180f) rotDelta += 360f
                             lastDist = newDist
                             lastAngle = newAngle
-                            latestCorner(zoomMul, rotDelta)
+                            if (zoomMul.isFinite() && rotDelta.isFinite()) {
+                                latestCorner(zoomMul, rotDelta)
+                            }
                         }
                     }
                     .testTag("layer_handle_resize_rotate"),
@@ -669,9 +695,9 @@ private fun hitTestVisibleLayer(
     }?.let { return SelectedTrackItem.Effect(it.id) }
 
     project.overlays.reversed().firstOrNull { ov ->
-        timeMs in ov.startMs..ov.endMs &&
-            abs(nx - ov.x) <= (ov.scale * 0.55f).coerceIn(0.12f, 0.48f) &&
-            abs(ny - ov.y) <= (ov.scale * 0.45f).coerceIn(0.12f, 0.45f)
+        ov.endMs >= ov.startMs && timeMs in ov.startMs..ov.endMs &&
+            abs(nx - ov.x) <= ((ov.scale.takeIf { it.isFinite() } ?: 0.55f) * 0.55f).coerceIn(0.12f, 0.48f) &&
+            abs(ny - ov.y) <= ((ov.scale.takeIf { it.isFinite() } ?: 0.55f) * 0.45f).coerceIn(0.12f, 0.45f)
     }?.let { return SelectedTrackItem.Overlay(it.id) }
 
     return null

@@ -137,15 +137,21 @@ private fun LabeledSlider(
     onValueChange: (Float) -> Unit,
     accent: Color = ChromaTeal
 ) {
+    val safeStart = range.start.takeIf { it.isFinite() } ?: 0f
+    val safeEnd = range.endInclusive.takeIf { it.isFinite() && it > safeStart } ?: (safeStart + 1f)
+    val safeRange = safeStart..safeEnd
+    val safeValue = value.takeIf { it.isFinite() }?.coerceIn(safeStart, safeEnd) ?: safeStart
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
             Text(valueText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = accent)
         }
         Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
+            value = safeValue,
+            onValueChange = { next ->
+                if (next.isFinite()) onValueChange(next.coerceIn(safeStart, safeEnd))
+            },
+            valueRange = safeRange,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
@@ -904,18 +910,18 @@ fun OverlayPropsPanel(
             }
         }
         Spacer(Modifier.height(4.dp))
-        LabeledSlider("Opacity", "${(overlay.opacity * 100).toInt()}%", overlay.opacity, 0.1f..1f, { o -> onUpdateOverlay { it.copy(opacity = o) } })
-        LabeledSlider("Scale", "${(overlay.scale * 100).toInt()}%", overlay.scale, 0.2f..1.8f, { s -> onUpdateOverlay { it.copy(scale = s) } })
-        LabeledSlider("Rotation", "${overlay.rotationDeg.toInt()}°", overlay.rotationDeg.coerceIn(-180f, 180f), -180f..180f, { r -> onUpdateOverlay { it.copy(rotationDeg = r) } }, accent = KineYellow)
-        LabeledSlider("Position X", "${(overlay.x * 100).toInt()}%", overlay.x.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { x -> onUpdateOverlay { it.copy(x = x) } }, accent = ChromaTeal)
-        LabeledSlider("Position Y", "${(overlay.y * 100).toInt()}%", overlay.y.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { y -> onUpdateOverlay { it.copy(y = y) } }, accent = ChromaTeal)
+        LabeledSlider("Opacity", "${(overlay.opacity.coerceIn(0f, 1f) * 100).toInt()}%", overlay.opacity.coerceIn(0.1f, 1f), 0.1f..1f, { o -> onUpdateOverlay { it.copy(opacity = o) } })
+        LabeledSlider("Scale", "${(overlay.scale.coerceIn(0.1f, 2f) * 100).toInt()}%", overlay.scale.coerceIn(0.2f, 1.8f), 0.2f..1.8f, { s -> onUpdateOverlay { it.copy(scale = s) } })
+        LabeledSlider("Rotation", "${overlay.rotationDeg.takeIf { it.isFinite() }?.toInt() ?: 0}°", overlay.rotationDeg.coerceIn(-180f, 180f), -180f..180f, { r -> onUpdateOverlay { it.copy(rotationDeg = r) } }, accent = KineYellow)
+        LabeledSlider("Position X", "${(overlay.x.coerceIn(0f, 1f) * 100).toInt()}%", overlay.x.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { x -> onUpdateOverlay { it.copy(x = x) } }, accent = ChromaTeal)
+        LabeledSlider("Position Y", "${(overlay.y.coerceIn(0f, 1f) * 100).toInt()}%", overlay.y.coerceIn(0.05f, 0.95f), 0.05f..0.95f, { y -> onUpdateOverlay { it.copy(y = y) } }, accent = ChromaTeal)
         LabeledSlider(
             label = "Duration",
-            valueText = String.format("%.1fs", overlay.durationMs / 1000f),
+            valueText = String.format(java.util.Locale.US, "%.1fs", overlay.durationMs.coerceAtLeast(0L) / 1000f),
             value = overlay.durationMs.toFloat().coerceIn(500f, 15000f),
             range = 500f..15000f,
             accent = ChromaTeal,
-            onValueChange = { d -> onUpdateOverlay { it.copy(endMs = it.startMs + d.toLong()) } }
+            onValueChange = { d -> onUpdateOverlay { it.copy(endMs = it.startMs + d.toLong().coerceAtLeast(500L)) } }
         )
         Spacer(Modifier.height(6.dp))
     }
