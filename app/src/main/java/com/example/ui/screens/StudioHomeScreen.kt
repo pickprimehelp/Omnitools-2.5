@@ -436,7 +436,7 @@ fun StudioHomeScreen(
                                             color = Color.White
                                         )
                                         Text(
-                                            text = "Wedding Card • Invoice • Resume • PDF • Converter & More",
+                                            text = "Wedding Card • Invoice • Resume • PDF • GST & More",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.85f),
                                             maxLines = 1,

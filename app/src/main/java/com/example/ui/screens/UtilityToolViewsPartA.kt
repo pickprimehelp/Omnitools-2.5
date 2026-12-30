@@ -59,6 +59,15 @@ import com.example.ui.theme.StudioCard
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioTextPrimary
 import com.example.ui.theme.StudioTextSecondary
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalContext
+import com.example.tools.ExtendedToolsEngine
 import java.util.Locale
 
 @Composable
@@ -426,22 +435,49 @@ internal fun BmiCalculatorToolView() {
     }
 }
 
-// ---------- 5. GST & Discount Calculator ----------
+// ---------- 5. Pro Indian GST & Discount Calculator ----------
 
 @Composable
 internal fun GstDiscountToolView() {
+    val context = LocalContext.current
     var priceText by remember { mutableStateOf("1000") }
-    var discountText by remember { mutableStateOf("10") }
+    var qtyText by remember { mutableStateOf("1") }
+    var discountText by remember { mutableStateOf("0") }
     var gstRateText by remember { mutableStateOf("18") }
     var inclusive by remember { mutableStateOf(false) }
+    var intraState by remember { mutableStateOf(true) } // true = CGST+SGST, false = IGST
 
-    val res = remember(priceText, discountText, gstRateText, inclusive) {
+    val unitPrice = priceText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val qty = qtyText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
+    val grossBeforeDisc = unitPrice * qty
+    val gstRate = gstRateText.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+    val discPct = discountText.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+
+    val res = remember(grossBeforeDisc, discPct, gstRate, inclusive) {
         UtilityToolsEngine.calculateGst(
-            price = priceText.toDoubleOrNull() ?: 0.0,
-            gstRate = gstRateText.toDoubleOrNull() ?: 0.0,
-            discountPct = discountText.toDoubleOrNull() ?: 0.0,
+            price = grossBeforeDisc,
+            gstRate = gstRate,
+            discountPct = discPct,
             inclusive = inclusive
         )
+    }
+    val halfRate = UtilityToolsEngine.formatNumber(gstRate / 2.0)
+    val words = ExtendedToolsEngine.numberToIndianWords(res.finalAmount.toLong())
+
+    fun buildSummary(): String = buildString {
+        appendLine("GST Calculation (${if (inclusive) "Inclusive" else "Exclusive"})")
+        appendLine("Unit Price: ₹${UtilityToolsEngine.formatMoney(unitPrice)} × ${UtilityToolsEngine.formatNumber(qty)}")
+        if (discPct > 0.0) appendLine("Discount ($discPct%): - ₹${UtilityToolsEngine.formatMoney(res.discountAmount)}")
+        appendLine("Taxable Value: ₹${UtilityToolsEngine.formatMoney(res.baseAmount)}")
+        if (intraState) {
+            appendLine("CGST ($halfRate%): ₹${UtilityToolsEngine.formatMoney(res.taxAmount / 2.0)}")
+            appendLine("SGST ($halfRate%): ₹${UtilityToolsEngine.formatMoney(res.taxAmount / 2.0)}")
+        } else {
+            appendLine("IGST (${UtilityToolsEngine.formatNumber(gstRate)}%): ₹${UtilityToolsEngine.formatMoney(res.taxAmount)}")
+        }
+        appendLine("Total GST: ₹${UtilityToolsEngine.formatMoney(res.taxAmount)}")
+        appendLine("Grand Total: ₹${UtilityToolsEngine.formatMoney(res.finalAmount)}")
+        append("In Words: $words Rupees Only")
     }
 
     Column(
@@ -449,20 +485,42 @@ internal fun GstDiscountToolView() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ToolCardBox {
-            ToolNumberField("Original Price", priceText, { priceText = it }, KineYellow)
+            Text("GST Mode", style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FilterChip(
+                    selected = !inclusive,
+                    onClick = { inclusive = false },
+                    label = { Text("+ Add GST (Excl.)") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = KineYellow.copy(alpha = 0.25f), selectedLabelColor = KineYellow),
+                    modifier = Modifier.weight(1f).testTag("gst_mode_exclusive")
+                )
+                FilterChip(
+                    selected = inclusive,
+                    onClick = { inclusive = true },
+                    label = { Text("− Remove GST (Incl.)") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ChromaTeal.copy(alpha = 0.25f), selectedLabelColor = ChromaTeal),
+                    modifier = Modifier.weight(1f).testTag("gst_mode_inclusive")
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolNumberField("Discount %", discountText, { discountText = it }, ChromaTeal, Modifier.weight(1f))
+                ToolNumberField("Unit Price (₹)", priceText, { priceText = it }, KineYellow, Modifier.weight(1.3f))
+                ToolNumberField("Qty", qtyText, { qtyText = it }, ChromaTeal, Modifier.weight(0.7f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToolNumberField("Discount %", discountText, { discountText = it }, Color(0xFF4ADE80), Modifier.weight(1f))
                 ToolNumberField("GST Rate %", gstRateText, { gstRateText = it }, KineYellow, Modifier.weight(1f))
             }
+            Text("Quick GST Slabs", style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("0", "5", "12", "18", "28").forEach { rate ->
+                listOf("0", "3", "5", "12", "18", "28").forEach { rate ->
                     FilterChip(
                         selected = gstRateText == rate,
                         onClick = { gstRateText = rate },
-                        label = { Text("$rate%") }
+                        label = { Text("$rate%") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = KineYellow.copy(alpha = 0.25f), selectedLabelColor = KineYellow)
                     )
                 }
             }
@@ -471,19 +529,68 @@ internal fun GstDiscountToolView() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Price Includes GST", color = StudioTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                Text(if (intraState) "Intra-State (CGST + SGST)" else "Inter-State (IGST)", color = StudioTextPrimary, style = MaterialTheme.typography.bodyMedium)
                 Switch(
-                    checked = inclusive,
-                    onCheckedChange = { inclusive = it },
+                    checked = intraState,
+                    onCheckedChange = { intraState = it },
                     colors = SwitchDefaults.colors(checkedTrackColor = ChromaTeal)
                 )
             }
         }
         ToolCardBox {
-            ResultStatRow("Discount Saved", "- ${UtilityToolsEngine.formatMoney(res.discountAmount)}", Color(0xFF4ADE80))
-            ResultStatRow("Base Price", UtilityToolsEngine.formatMoney(res.baseAmount), StudioTextPrimary)
-            ResultStatRow("GST Amount", UtilityToolsEngine.formatMoney(res.taxAmount), ChromaTeal)
-            ResultStatRow("Final Payable", UtilityToolsEngine.formatMoney(res.finalAmount), KineYellow)
+            Text("GST Breakdown", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
+            if (discPct > 0.0) {
+                ResultStatRow("Discount Saved", "- ₹${UtilityToolsEngine.formatMoney(res.discountAmount)}", Color(0xFF4ADE80))
+            }
+            ResultStatRow("Taxable Amount", "₹${UtilityToolsEngine.formatMoney(res.baseAmount)}", StudioTextPrimary)
+            if (intraState) {
+                ResultStatRow("CGST ($halfRate%)", "₹${UtilityToolsEngine.formatMoney(res.taxAmount / 2.0)}", ChromaTeal)
+                ResultStatRow("SGST ($halfRate%)", "₹${UtilityToolsEngine.formatMoney(res.taxAmount / 2.0)}", ChromaTeal)
+            } else {
+                ResultStatRow("IGST (${UtilityToolsEngine.formatNumber(gstRate)}%)", "₹${UtilityToolsEngine.formatMoney(res.taxAmount)}", ChromaTeal)
+            }
+            ResultStatRow("Total GST", "₹${UtilityToolsEngine.formatMoney(res.taxAmount)}", Color(0xFFFB923C))
+            Spacer(Modifier.height(4.dp))
+            Text("Final Payable Amount", style = MaterialTheme.typography.labelSmall, color = StudioTextSecondary)
+            Text(
+                text = "₹${UtilityToolsEngine.formatMoney(res.finalAmount)}",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = KineYellow
+            )
+            Text(
+                text = "$words Rupees Only",
+                style = MaterialTheme.typography.labelSmall,
+                color = StudioTextSecondary
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("GST Summary", buildSummary()))
+                        Toast.makeText(context, "GST breakdown copied!", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("gst_copy_button")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChromaTeal)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy", color = ChromaTeal)
+                }
+                Button(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, buildSummary())
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share GST Summary"))
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("gst_share_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

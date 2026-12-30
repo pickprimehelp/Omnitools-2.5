@@ -235,6 +235,7 @@ fun UtilityToolsScreen(
                                             "wedding_card" -> listOf(Color(0xFF9D174D), Color(0xFF4C0519))
                                             "invoice_maker" -> listOf(Color(0xFF1E3A8A), Color(0xFF0F172A))
                                             "resume_maker" -> listOf(Color(0xFF065F46), Color(0xFF022C22))
+                                            "gst_discount" -> listOf(Color(0xFFC2410C), Color(0xFF431407))
                                             else -> listOf(Color(0xFF991B1B), Color(0xFF3F0D12))
                                         }
                                         Surface(

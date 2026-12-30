@@ -58,7 +58,7 @@ object ToolsCatalog {
         ToolDefinition("pdf_watermark", "PDF Watermark", "Stamp text on every page", ToolCategory.PDF),
 
         // ---------- 3. Finance & Business (18) ----------
-        ToolDefinition("gst_discount", "GST & Discount", "Add/remove GST & savings", ToolCategory.FINANCE),
+        ToolDefinition("gst_discount", "GST Calculator", "CGST, SGST, IGST & Discount", ToolCategory.FINANCE, featured = true),
         ToolDefinition("emi_calc", "Loan / EMI Calc", "Monthly EMI & total interest", ToolCategory.FINANCE),
         ToolDefinition("sip_calc", "SIP Calculator", "Mutual fund wealth estimator", ToolCategory.FINANCE),
         ToolDefinition("fd_calc", "FD Calculator", "Fixed deposit maturity value", ToolCategory.FINANCE),

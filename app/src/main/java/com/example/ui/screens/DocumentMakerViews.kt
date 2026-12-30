@@ -25,10 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,15 +50,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.tools.CardTemplatesRenderer
 import com.example.tools.DocumentPdfEngine
 import com.example.tools.InvoiceLineItem
-import com.example.tools.ResumeData
+import com.example.tools.RichInvoiceData
+import com.example.tools.RichResumeData
+import com.example.tools.RichWeddingCardData
 import com.example.tools.UtilityToolsEngine
-import com.example.tools.WeddingCardData
 import com.example.ui.theme.ChromaTeal
 import com.example.ui.theme.CinemaCrimson
 import com.example.ui.theme.KineYellow
@@ -92,7 +91,7 @@ internal fun DocTextField(label: String, value: String, onValueChange: (String) 
     )
 }
 
-// ---------- 1. Wedding Card Maker ----------
+// ---------- 1. Ornate Wedding Card Maker (Bride & Groom Photos + 6 Themes + Watermark Ad Unlock) ----------
 
 @Composable
 internal fun WeddingCardMakerView() {
@@ -104,13 +103,36 @@ internal fun WeddingCardMakerView() {
     var timeText by remember { mutableStateOf("7:00 PM Onwards") }
     var venue by remember { mutableStateOf("Royal Palace Banquet Hall, New Delhi") }
     var message by remember { mutableStateOf("Together with their families, joyfully invite you to celebrate their wedding.") }
+    var eventsText by remember { mutableStateOf("Haldi • Mehendi • Sangeet • Reception") }
     var host by remember { mutableStateOf("Sharma & Verma Family") }
+    var rsvp by remember { mutableStateOf("+91 9876543210") }
     var themeIdx by remember { mutableIntStateOf(0) }
+    var photoMode by remember { mutableIntStateOf(0) } // 0=Bride & Groom, 1=Couple Photo
+    var bridePhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var groomPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var couplePhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var watermarkUnlocked by remember { mutableStateOf(false) }
 
-    val themes = listOf("Royal Gold", "Crimson Rose", "Emerald", "Ivory Classic")
-    val cardData = WeddingCardData(title, bride, groom, dateText, timeText, venue, message, host, themeIdx)
-    val previewBmp = remember(cardData) {
-        DocumentPdfEngine.renderWeddingCardBitmap(cardData, width = 540, height = 760)
+    val themes = listOf("Royal Gold", "Crimson Rose", "Emerald Arch", "Ivory Heritage", "Midnight Lotus", "Peach Pastel")
+    val cardData = RichWeddingCardData(
+        title = title,
+        brideName = bride,
+        groomName = groom,
+        dateText = dateText,
+        timeText = timeText,
+        venue = venue,
+        message = message,
+        eventsText = eventsText,
+        hostFamily = host,
+        rsvpContact = rsvp,
+        themeIndex = themeIdx,
+        photoMode = photoMode,
+        bridePhoto = bridePhoto,
+        groomPhoto = groomPhoto,
+        couplePhoto = couplePhoto
+    )
+    val previewBmp = remember(cardData, watermarkUnlocked) {
+        CardTemplatesRenderer.renderWeddingCard(cardData, outW = 540, outH = 760, showWatermark = !watermarkUnlocked)
     }
 
     Column(
@@ -118,91 +140,97 @@ internal fun WeddingCardMakerView() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ToolCardBox {
-            Text("Live Card Preview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
+            Text("Live Royal Card Preview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Image(
                     bitmap = previewBmp.asImageBitmap(),
                     contentDescription = "Wedding card preview",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .fillMaxWidth(0.76f)
-                        .aspectRatio(540f / 760f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, KineYellow.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .fillMaxWidth(0.78f)
+                        .aspectRatio(1080f / 1520f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, KineYellow.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                themes.forEachIndexed { idx, label ->
-                    FilterChip(
-                        selected = themeIdx == idx,
-                        onClick = { themeIdx = idx },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = KineYellow.copy(alpha = 0.25f),
-                            selectedLabelColor = KineYellow
-                        )
-                    )
-                }
-            }
+            ThemeChipRow(themes, themeIdx) { themeIdx = it }
+            WatermarkUnlockBanner(
+                unlocked = watermarkUnlocked,
+                onUnlocked = { watermarkUnlocked = true },
+                testTag = "wedding_remove_watermark_btn"
+            )
+            CardExportButtons(
+                watermarkUnlocked = watermarkUnlocked,
+                onExportPng = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderWeddingCard(cardData, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapPng(context, hd, "WeddingCard_${bride}_$groom")
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "image/png", "Wedding Card")
+                    }.onFailure { Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show() }
+                },
+                onExportPdf = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderWeddingCard(cardData, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapAsPdf(context, hd, "WeddingCard_${bride}_$groom", 595, 842)
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "application/pdf", "Wedding Card PDF")
+                    }.onFailure { Toast.makeText(context, "PDF export failed", Toast.LENGTH_SHORT).show() }
+                },
+                pngTag = "wedding_share_png",
+                pdfTag = "wedding_share_pdf"
+            )
+        }
+
+        // Dulha-Dulhan Photo Picker Card
+        ToolCardBox {
+            Text("Dulha & Dulhan Photos", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ChromaTeal)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            val hd = DocumentPdfEngine.renderWeddingCardBitmap(cardData, 1080, 1520)
-                            val f = DocumentPdfEngine.saveBitmapPng(context, hd, "WeddingCard_${bride}_$groom")
-                            hd.recycle()
-                            DocumentPdfEngine.shareFile(context, f, "image/png", "Wedding Card")
-                        }.onFailure { Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show() }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("wedding_share_png")
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share PNG")
+                FilterChip(
+                    selected = photoMode == 0,
+                    onClick = { photoMode = 0 },
+                    label = { Text("Bride & Groom (2 Photos)") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ChromaTeal.copy(alpha = 0.25f), selectedLabelColor = ChromaTeal)
+                )
+                FilterChip(
+                    selected = photoMode == 1,
+                    onClick = { photoMode = 1 },
+                    label = { Text("Couple Photo") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ChromaTeal.copy(alpha = 0.25f), selectedLabelColor = ChromaTeal)
+                )
+            }
+            if (photoMode == 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PhotoPickerSlot("Dulhan (Bride)", bridePhoto, { bridePhoto = it }, Modifier.weight(1f), "bride_photo_picker")
+                    PhotoPickerSlot("Dulha (Groom)", groomPhoto, { groomPhoto = it }, Modifier.weight(1f), "groom_photo_picker")
                 }
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            val hd = DocumentPdfEngine.renderWeddingCardBitmap(cardData, 1080, 1520)
-                            val f = DocumentPdfEngine.saveBitmapAsPdf(context, hd, "WeddingCard_${bride}_$groom")
-                            hd.recycle()
-                            DocumentPdfEngine.shareFile(context, f, "application/pdf", "Wedding Card PDF")
-                        }.onFailure { Toast.makeText(context, "PDF export failed", Toast.LENGTH_SHORT).show() }
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("wedding_share_pdf")
-                ) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp), tint = KineYellow)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share PDF", color = KineYellow)
-                }
+            } else {
+                PhotoPickerSlot("Couple Portrait Photo", couplePhoto, { couplePhoto = it }, testTag = "couple_photo_picker")
             }
         }
 
         ToolCardBox {
             DocTextField("Card Heading", title, { title = it })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { DocTextField("Bride Name", bride, { bride = it }) }
-                Box(Modifier.weight(1f)) { DocTextField("Groom Name", groom, { groom = it }) }
+                Box(Modifier.weight(1f)) { DocTextField("Bride (Dulhan)", bride, { bride = it }) }
+                Box(Modifier.weight(1f)) { DocTextField("Groom (Dulha)", groom, { groom = it }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { DocTextField("Date", dateText, { dateText = it }) }
+                Box(Modifier.weight(1f)) { DocTextField("Wedding Date", dateText, { dateText = it }) }
                 Box(Modifier.weight(1f)) { DocTextField("Time", timeText, { timeText = it }) }
             }
+            DocTextField("Functions (Optional)", eventsText, { eventsText = it })
             DocTextField("Venue / Address", venue, { venue = it }, minLines = 2)
             DocTextField("Invitation Message", message, { message = it }, minLines = 2)
-            DocTextField("Host Family / Blessings", host, { host = it })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1.2f)) { DocTextField("Host Family", host, { host = it }) }
+                Box(Modifier.weight(1f)) { DocTextField("RSVP Phone", rsvp, { rsvp = it }) }
+            }
         }
     }
 }
 
-// ---------- 2. Invoice / Bill / Quotation Maker ----------
+// ---------- 2. Invoice / Bill / Quotation Maker (Logo + CGST/SGST + Live Preview + Watermark Ad Unlock) ----------
 
 @Composable
 internal fun InvoiceMakerView(heading: String = "INVOICE") {
@@ -210,13 +238,20 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
     val today = remember { SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date()) }
     var bizName by remember { mutableStateOf("Sharma Electronics") }
     var bizAddr by remember { mutableStateOf("MG Road, Jaipur • +91 9876543210") }
-    var invNo by remember { mutableStateOf("INV-1001") }
+    var gstin by remember { mutableStateOf("08ABCDE1234F1Z5") }
+    var invNo by remember(heading) { mutableStateOf(if (heading == "QUOTATION") "QT-2026-01" else "INV-1001") }
     var dateStr by remember { mutableStateOf(today) }
     var customer by remember { mutableStateOf("Amit Kumar") }
     var custPhone by remember { mutableStateOf("+91 9123456789") }
     var gstText by remember { mutableStateOf("18") }
     var discText by remember { mutableStateOf("0") }
+    var splitCgst by remember { mutableStateOf(true) }
+    var currencyIdx by remember { mutableIntStateOf(0) }
+    var statusIdx by remember(heading) { mutableIntStateOf(if (heading == "QUOTATION") 2 else 0) }
+    var upiBank by remember { mutableStateOf("UPI: sharma@upi • HDFC Bank A/C 50100XXXX") }
     var notes by remember { mutableStateOf("Goods once sold will not be returned.") }
+    var logo by remember { mutableStateOf<Bitmap?>(null) }
+    var watermarkUnlocked by remember { mutableStateOf(false) }
 
     var newItemName by remember { mutableStateOf("") }
     var newItemQty by remember { mutableStateOf("1") }
@@ -228,19 +263,73 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
         )
     }
 
-    val subtotal = items.sumOf { it.total }
-    val discAmt = subtotal * ((discText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0) / 100.0)
-    val gstAmt = (subtotal - discAmt).coerceAtLeast(0.0) * ((gstText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0) / 100.0)
-    val grandTotal = (subtotal - discAmt).coerceAtLeast(0.0) + gstAmt
+    val currencies = listOf("₹", "$", "€")
+    val statuses = listOf("PAID", "PENDING", "ESTIMATE", "NONE")
+    val data = RichInvoiceData(
+        heading = heading,
+        businessName = bizName,
+        businessAddress = bizAddr,
+        gstin = gstin,
+        invoiceNo = invNo,
+        dateStr = dateStr,
+        customerName = customer,
+        customerPhone = custPhone,
+        items = items.toList(),
+        gstPct = gstText.toDoubleOrNull() ?: 0.0,
+        discountPct = discText.toDoubleOrNull() ?: 0.0,
+        splitCgstSgst = splitCgst,
+        currencySymbol = currencies[currencyIdx],
+        statusLabel = statuses[statusIdx],
+        upiOrBank = upiBank,
+        notes = notes,
+        logo = logo
+    )
+    val preview = remember(data, watermarkUnlocked) {
+        CardTemplatesRenderer.renderInvoice(data, 540, 760, !watermarkUnlocked)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ToolCardBox {
-            Text("$heading Details", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
+            Text("Live $heading Preview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Image(
+                    bitmap = preview.asImageBitmap(),
+                    contentDescription = "$heading preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1080f / 1520f).clip(RoundedCornerShape(10.dp)).border(1.dp, StudioBorder, RoundedCornerShape(10.dp))
+                )
+            }
+            WatermarkUnlockBanner(watermarkUnlocked, { watermarkUnlocked = true }, "invoice_remove_watermark")
+            CardExportButtons(
+                watermarkUnlocked = watermarkUnlocked,
+                onExportPng = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderInvoice(data, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapPng(context, hd, "${heading}_$invNo")
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "image/png", heading)
+                    }.onFailure { Toast.makeText(context, "PNG export failed", Toast.LENGTH_SHORT).show() }
+                },
+                onExportPdf = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderInvoice(data, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapAsPdf(context, hd, "${heading}_$invNo", 595, 842)
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "application/pdf", "$heading PDF")
+                    }.onFailure { Toast.makeText(context, "PDF export failed", Toast.LENGTH_SHORT).show() }
+                },
+                pdfTag = "invoice_export_pdf"
+            )
+        }
+
+        ToolCardBox {
+            PhotoPickerSlot("Business Logo (Optional)", logo, { logo = it }, testTag = "invoice_logo_picker")
             DocTextField("Business Name", bizName, { bizName = it })
-            DocTextField("Address / Phone / GSTIN", bizAddr, { bizAddr = it })
+            DocTextField("Address & Phone", bizAddr, { bizAddr = it })
+            DocTextField("GSTIN (Optional)", gstin, { gstin = it })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { DocTextField("$heading No.", invNo, { invNo = it }) }
                 Box(Modifier.weight(1f)) { DocTextField("Date", dateStr, { dateStr = it }) }
@@ -248,6 +337,15 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { DocTextField("Customer Name", customer, { customer = it }) }
                 Box(Modifier.weight(1f)) { DocTextField("Phone", custPhone, { custPhone = it }) }
+            }
+            Text("Currency & Status Badge", style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                currencies.forEachIndexed { idx, cur ->
+                    FilterChip(selected = currencyIdx == idx, onClick = { currencyIdx = idx }, label = { Text(cur) })
+                }
+                statuses.forEachIndexed { idx, st ->
+                    FilterChip(selected = statusIdx == idx, onClick = { statusIdx = idx }, label = { Text(st) })
+                }
             }
         }
 
@@ -261,7 +359,7 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(it.name, color = StudioTextPrimary, fontWeight = FontWeight.SemiBold)
-                        Text("${UtilityToolsEngine.formatNumber(it.qty)} × ${UtilityToolsEngine.formatMoney(it.price)} = ${UtilityToolsEngine.formatMoney(it.total)}", color = StudioTextSecondary, fontSize = 12.sp)
+                        Text("${UtilityToolsEngine.formatNumber(it.qty)} × ${currencies[currencyIdx]}${UtilityToolsEngine.formatMoney(it.price)} = ${currencies[currencyIdx]}${UtilityToolsEngine.formatMoney(it.total)}", color = StudioTextSecondary, fontSize = 12.sp)
                     }
                     IconButton(onClick = { items.removeAt(idx) }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = CinemaCrimson)
@@ -280,9 +378,7 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
                     val p = newItemPrice.toDoubleOrNull() ?: 0.0
                     if (n.isNotEmpty() && q > 0.0) {
                         items.add(InvoiceLineItem(n, q, p))
-                        newItemName = ""
-                        newItemQty = "1"
-                        newItemPrice = ""
+                        newItemName = ""; newItemQty = "1"; newItemPrice = ""
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -298,43 +394,17 @@ internal fun InvoiceMakerView(heading: String = "INVOICE") {
                 ToolNumberField("Discount %", discText, { discText = it }, Color(0xFF4ADE80), Modifier.weight(1f))
                 ToolNumberField("GST %", gstText, { gstText = it }, KineYellow, Modifier.weight(1f))
             }
-            DocTextField("Footer Notes / Terms", notes, { notes = it }, minLines = 2)
-            ResultStatRow("Subtotal", UtilityToolsEngine.formatMoney(subtotal), StudioTextPrimary)
-            ResultStatRow("GST", UtilityToolsEngine.formatMoney(gstAmt), ChromaTeal)
-            ResultStatRow("Grand Total", UtilityToolsEngine.formatMoney(grandTotal), KineYellow)
-
-            Button(
-                onClick = {
-                    runCatching {
-                        val file = DocumentPdfEngine.createInvoicePdf(
-                            context = context,
-                            heading = heading,
-                            businessName = bizName,
-                            businessAddress = bizAddr,
-                            invoiceNo = invNo,
-                            dateStr = dateStr,
-                            customerName = customer,
-                            customerPhone = custPhone,
-                            items = items.toList(),
-                            gstPct = gstText.toDoubleOrNull() ?: 0.0,
-                            discountPct = discText.toDoubleOrNull() ?: 0.0,
-                            notes = notes
-                        )
-                        DocumentPdfEngine.shareFile(context, file, "application/pdf", "$heading PDF")
-                    }.onFailure { Toast.makeText(context, "Could not create PDF", Toast.LENGTH_SHORT).show() }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("invoice_export_pdf")
-            ) {
-                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Generate & Share $heading PDF", fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Split CGST + SGST (Intra-State)", color = StudioTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = splitCgst, onCheckedChange = { splitCgst = it }, colors = SwitchDefaults.colors(checkedTrackColor = ChromaTeal))
             }
+            DocTextField("UPI / Bank Details", upiBank, { upiBank = it })
+            DocTextField("Terms / Notes", notes, { notes = it }, minLines = 2)
         }
     }
 }
 
-// ---------- 3. Resume / CV Maker ----------
+// ---------- 3. Pro Resume / CV Maker (Profile Photo + 3 Templates + Live Preview + Watermark Ad Unlock) ----------
 
 @Composable
 internal fun ResumeMakerView() {
@@ -350,15 +420,31 @@ internal fun ResumeMakerView() {
     var skills by remember { mutableStateOf("Video Editing, Chroma Key, Thumbnails, SEO Titles, Audio Mixing, Color Grading") }
     var languages by remember { mutableStateOf("Hindi, English") }
     var accentHex by remember { mutableIntStateOf(0xFF1E3A8A.toInt()) }
+    var templateIdx by remember { mutableIntStateOf(0) }
+    var photo by remember { mutableStateOf<Bitmap?>(null) }
+    var watermarkUnlocked by remember { mutableStateOf(false) }
 
     val accents = listOf(0xFF1E3A8A.toInt(), 0xFF991B1B.toInt(), 0xFF065F46.toInt(), 0xFF4C1D95.toInt(), 0xFF0F172A.toInt())
+    val data = RichResumeData(fullName, role, phone, email, address, summary, education, experience, skills, languages, accentHex, templateIdx, photo)
+    val preview = remember(data, watermarkUnlocked) {
+        CardTemplatesRenderer.renderResume(data, 540, 760, !watermarkUnlocked)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ToolCardBox {
-            Text("Resume Theme Color", style = MaterialTheme.typography.labelMedium, color = StudioTextSecondary)
+            Text("Live Resume Preview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = KineYellow)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Image(
+                    bitmap = preview.asImageBitmap(),
+                    contentDescription = "Resume preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1080f / 1520f).clip(RoundedCornerShape(10.dp)).border(1.dp, StudioBorder, RoundedCornerShape(10.dp))
+                )
+            }
+            ThemeChipRow(listOf("Modern Sidebar", "Executive Band", "Minimal Clean"), templateIdx) { templateIdx = it }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 accents.forEach { hex ->
                     Box(
@@ -371,6 +457,31 @@ internal fun ResumeMakerView() {
                     )
                 }
             }
+            WatermarkUnlockBanner(watermarkUnlocked, { watermarkUnlocked = true }, "resume_remove_watermark")
+            CardExportButtons(
+                watermarkUnlocked = watermarkUnlocked,
+                onExportPng = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderResume(data, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapPng(context, hd, "Resume_$fullName")
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "image/png", "Resume")
+                    }.onFailure { Toast.makeText(context, "PNG failed", Toast.LENGTH_SHORT).show() }
+                },
+                onExportPdf = {
+                    runCatching {
+                        val hd = CardTemplatesRenderer.renderResume(data, 1080, 1520, !watermarkUnlocked)
+                        val f = DocumentPdfEngine.saveBitmapAsPdf(context, hd, "Resume_$fullName", 595, 842)
+                        hd.recycle()
+                        DocumentPdfEngine.shareFile(context, f, "application/pdf", "Resume PDF")
+                    }.onFailure { Toast.makeText(context, "PDF export failed", Toast.LENGTH_SHORT).show() }
+                },
+                pdfTag = "resume_export_pdf"
+            )
+        }
+
+        ToolCardBox {
+            PhotoPickerSlot("Profile Photo (Resume)", photo, { photo = it }, testTag = "resume_photo_picker")
             DocTextField("Full Name", fullName, { fullName = it })
             DocTextField("Job Title / Role", role, { role = it })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -381,116 +492,15 @@ internal fun ResumeMakerView() {
             DocTextField("Professional Summary", summary, { summary = it }, minLines = 3)
             DocTextField("Work Experience", experience, { experience = it }, minLines = 3)
             DocTextField("Education", education, { education = it }, minLines = 2)
-            DocTextField("Skills", skills, { skills = it }, minLines = 2)
+            DocTextField("Key Skills (comma separated)", skills, { skills = it }, minLines = 2)
             DocTextField("Languages", languages, { languages = it })
-
-            Button(
-                onClick = {
-                    runCatching {
-                        val file = DocumentPdfEngine.createResumePdf(
-                            context,
-                            ResumeData(fullName, role, phone, email, address, summary, education, experience, skills, languages, accentHex)
-                        )
-                        DocumentPdfEngine.shareFile(context, file, "application/pdf", "Resume PDF")
-                    }.onFailure { Toast.makeText(context, "Could not export Resume PDF", Toast.LENGTH_SHORT).show() }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("resume_export_pdf")
-            ) {
-                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Generate & Share Resume PDF", fontWeight = FontWeight.Bold)
-            }
         }
     }
 }
 
-// ---------- 4. Styled Card / Document Maker (Business, Greeting, Certificate, ID, Invitation, BioData) ----------
+// ---------- Back-compat redirect ----------
 
 @Composable
 internal fun StyledCardMakerView(toolId: String) {
-    val context = LocalContext.current
-    val (headingDefault, titleDefault, subDefault, bodyDefault, footerDefault, bgTop, bgBot, accent) = when (toolId) {
-        "business_card" -> CardDefaultsData("VISITING CARD", "Amit Sharma", "Founder • Digital Studio", "📞 +91 9876543210\n✉ amit@studio.in\n🌐 www.studio.in", "Jaipur, Rajasthan", 0xFF0F172A.toInt(), 0xFF1E293B.toInt(), 0xFFFFD600.toInt())
-        "greeting_card" -> CardDefaultsData("HAPPY BIRTHDAY", "Dear Friend", "Wishing you joy & success!", "May every day bring happiness,\ngood health, and bright moments.", "With Warm Wishes", 0xFF701A75.toInt(), 0xFF1E1B4B.toInt(), 0xFFFDE047.toInt())
-        "certificate_maker" -> CardDefaultsData("CERTIFICATE OF ACHIEVEMENT", "Rahul Verma", "For Outstanding Performance", "Awarded in recognition of dedication\nand excellence in Video Editing.", "Authorized Signature • 2027", 0xFF1C1917.toInt(), 0xFF0C0A09.toInt(), 0xFFF5C84C.toInt())
-        "invitation_card" -> CardDefaultsData("SPECIAL INVITATION", "You Are Invited!", "Housewarming & Celebration", "Date: Sunday, 20 March 2027\nTime: 6:30 PM Onwards\nVenue: Green Villa, Sector 14", "RSVP: +91 9876543210", 0xFF064E3B.toInt(), 0xFF022C22.toInt(), 0xFFFCD34D.toInt())
-        "id_card_maker" -> CardDefaultsData("OFFICIAL ID CARD", "Priya Singh", "Senior Editor • ID #2048", "Blood Group: O+\nPhone: +91 9876543210\nValid Thru: Dec 2028", "YT Video Editor Studio", 0xFF1E3A8A.toInt(), 0xFF0F172A.toInt(), 0xFF38BDF8.toInt())
-        "biodata_maker" -> CardDefaultsData("PERSONAL BIO-DATA", "Ankit Verma", "Software Engineer • Delhi", "DOB: 12 Aug 1998 | Height: 5'10\"\nEducation: B.Tech (CS)\nFather: Mr. R.K. Verma", "Contact: +91 9876543210", 0xFF450A0A.toInt(), 0xFF1F0707.toInt(), 0xFFFBBF24.toInt())
-        "salary_slip" -> CardDefaultsData("SALARY SLIP", "Rohan Gupta", "Month: December 2026", "Basic Pay: ₹35,000 | HRA: ₹10,000\nBonus: ₹5,000 | Deductions: ₹3,200\nNet Payable: ₹46,800", "Authorized HR Department", 0xFF0F172A.toInt(), 0xFF1E293B.toInt(), 0xFF4ADE80.toInt())
-        else -> CardDefaultsData("RENT RECEIPT", "Monthly HRA Receipt", "Received ₹15,000 / month", "Tenant: Neha Sharma\nLandlord: Suresh Kumar\nPeriod: 01 Dec – 31 Dec 2026", "Property: Flat 402, Rohini, Delhi", 0xFF111827.toInt(), 0xFF1F2937.toInt(), 0xFF2DD4BF.toInt())
-    }
-
-    var heading by remember(toolId) { mutableStateOf(headingDefault) }
-    var title by remember(toolId) { mutableStateOf(titleDefault) }
-    var subtitle by remember(toolId) { mutableStateOf(subDefault) }
-    var body by remember(toolId) { mutableStateOf(bodyDefault) }
-    var footer by remember(toolId) { mutableStateOf(footerDefault) }
-
-    val bmp = remember(heading, title, subtitle, body, footer, toolId) {
-        DocumentPdfEngine.renderStyledCardBitmap(
-            heading, title, subtitle, body.lines(), footer, bgTop, bgBot, accent, 810, 510
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ToolCardBox {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "Card preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(810f / 510f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(accent).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            val hd = DocumentPdfEngine.renderStyledCardBitmap(heading, title, subtitle, body.lines(), footer, bgTop, bgBot, accent)
-                            val f = DocumentPdfEngine.saveBitmapPng(context, hd, heading)
-                            hd.recycle()
-                            DocumentPdfEngine.shareFile(context, f, "image/png", heading)
-                        }.onFailure { Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show() }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CinemaCrimson),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("Share PNG") }
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            val hd = DocumentPdfEngine.renderStyledCardBitmap(heading, title, subtitle, body.lines(), footer, bgTop, bgBot, accent)
-                            val f = DocumentPdfEngine.saveBitmapAsPdf(context, hd, heading, 842, 595)
-                            hd.recycle()
-                            DocumentPdfEngine.shareFile(context, f, "application/pdf", "$heading PDF")
-                        }.onFailure { Toast.makeText(context, "PDF export failed", Toast.LENGTH_SHORT).show() }
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("Share PDF", color = KineYellow) }
-            }
-        }
-        ToolCardBox {
-            DocTextField("Heading", heading, { heading = it })
-            DocTextField("Main Name / Title", title, { title = it })
-            DocTextField("Subtitle", subtitle, { subtitle = it })
-            DocTextField("Details (one per line)", body, { body = it }, minLines = 3)
-            DocTextField("Footer / Signature", footer, { footer = it })
-        }
-    }
+    BespokeCardMakerView(toolId)
 }
-
-private data class CardDefaultsData(
-    val heading: String,
-    val title: String,
-    val sub: String,
-    val body: String,
-    val footer: String,
-    val bgTop: Int,
-    val bgBot: Int,
-    val accent: Int
-)
