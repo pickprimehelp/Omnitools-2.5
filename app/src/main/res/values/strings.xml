@@ -13,4 +13,7 @@
     <string name="aspect_16_9">16:9</string>
     <string name="no_projects_title">Start your first edit</string>
     <string name="no_projects_hint">Pick 9:16 for Reels &amp; Shorts or 16:9 for YouTube HD videos with chroma key, overlays, text, and music.</string>
+    <string name="daily_notif_channel_name">Daily Tips &amp; Reminders</string>
+    <string name="daily_notif_channel_desc">Automatic daily reminders for video editing, SEO tags, and offline document tools.</string>
+    <string name="daily_reminder_title">Daily Auto Notification</string>
 </resources>

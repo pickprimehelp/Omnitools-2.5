@@ -50,7 +50,13 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VideoLibrary
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.runtime.LaunchedEffect
+import com.example.util.DailyNotificationManager
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -184,6 +190,18 @@ fun StudioHomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showRateDialog by remember { mutableStateOf(false) }
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !DailyNotificationManager.hasNotificationPermission(context) &&
+            !DailyNotificationManager.hasAskedPermissionOnce(context)
+        ) {
+            DailyNotificationManager.markPermissionAsked(context)
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     var draftRatio by remember { mutableStateOf(AspectRatioMode.PORTRAIT_9_16) }
     var draftTitle by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<VideoProject?>(null) }

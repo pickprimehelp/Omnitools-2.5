@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.widget.Toast
@@ -18,6 +19,7 @@ import com.example.ui.screens.SeoToolsScreen
 import com.example.ui.screens.StudioHomeScreen
 import com.example.ui.screens.UtilityToolsScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.DailyNotificationManager
 import com.example.viewmodel.StudioDestination
 import com.example.viewmodel.VideoEditorViewModel
 import com.google.firebase.analytics.FirebaseAnalytics
@@ -33,6 +35,10 @@ class MainActivity : ComponentActivity() {
 
         // Ensure Firebase Analytics initializes cleanly with existing google-services.json
         runCatching { FirebaseAnalytics.getInstance(applicationContext) }
+
+        // Auto-schedule daily notifications (WorkManager, Play-policy compliant)
+        DailyNotificationManager.initializeAutoDailySchedule(applicationContext)
+        handleNotificationIntent(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -78,6 +84,22 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val target = intent?.getStringExtra(DailyNotificationManager.EXTRA_OPEN_TARGET) ?: return
+        intent.removeExtra(DailyNotificationManager.EXTRA_OPEN_TARGET)
+        when (target) {
+            DailyNotificationManager.TARGET_SEO -> viewModel.openSeoTools()
+            DailyNotificationManager.TARGET_ALL_TOOLS -> viewModel.openAllTools()
+            else -> viewModel.goHome()
         }
     }
 

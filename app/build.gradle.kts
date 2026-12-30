@@ -12,8 +12,8 @@ android {
         applicationId = "com.aistudio.omnitools.xkrvp"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "7.0.0"
+        versionCode = 17
+        versionName = "7.1.0"
         multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -52,7 +52,7 @@ dependencies {
     implementation(libs.play.services.ads)
     // implementation(libs.zxing.core) // Unused after video editor conversion
     implementation(libs.androidx.fragment)
-    // implementation(libs.androidx.work.runtime.ktx) // Unused after video editor conversion
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
 
